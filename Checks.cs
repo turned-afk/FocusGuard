@@ -16,7 +16,7 @@ class Checks{
                 Assert(!Focus.Match(x),x);
             Application.EnableVisualStyles();
             using(var win=new Window()){
-                win.ShowInTaskbar=false;win.StartPosition=FormStartPosition.Manual;win.Location=new Point(-3000,-3000);win.Show();Application.DoEvents();
+                win.FormBorderStyle=FormBorderStyle.None;win.ShowInTaskbar=false;win.StartPosition=FormStartPosition.Manual;win.Location=new Point(-3000,-3000);win.Show();Application.DoEvents();
                 using(var bitmap=new Bitmap(win.Width,win.Height)){win.DrawToBitmap(bitmap,new Rectangle(0,0,win.Width,win.Height));bitmap.Save("preview.png");}
             }
             Focus.Start();
@@ -37,10 +37,26 @@ class Checks{
             Focus.Stop();Assert(Filter.Active&&!Focus.Running,"expiry");
             File.WriteAllText(Filter.State,DateTime.UtcNow.AddSeconds(-1).Ticks.ToString());
             Filter.Disable();
+            File.WriteAllText("mock-reset.utc",DateTime.UtcNow.AddMinutes(25).Ticks+"\n25\ngithub.com\n");
+            Modes.Load();
+            Assert(Filter.Address()==Filter.WorkUrl&&Focus.Running&&Modes.Active(2),"restore");
+            File.WriteAllText("work-test.js",Modes.Script(File.ReadAllText("filter.pac.in")));
+            Modes.Start(0);Modes.Start(1);
+            using(var form=new Window()){
+                form.FormBorderStyle=FormBorderStyle.None;form.ShowInTaskbar=false;
+                form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-3000,-3000);
+                form.Show();Application.DoEvents();
+                using(var bitmap=new Bitmap(form.Width,form.Height)){
+                    form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("timers.png");
+                }
+            }
+            Modes.End[2]=DateTime.UtcNow.AddSeconds(-1);
+            Modes.Expire();
+            Assert(Filter.Address()==Filter.Url&&Focus.Running,"overlap");
+            Modes.End[1]=Modes.End[0]=DateTime.UtcNow.AddSeconds(-1);
+            Modes.Expire();
+            Assert(!Modes.Any&&!Filter.Active&&!Focus.Running&&Filter.Address()=="","finish");
             File.WriteAllText("focus-test.txt","PASS");
         }catch(Exception e){File.WriteAllText("focus-test.txt",e.ToString());Environment.ExitCode=1;}
     }
 }
-
-
-

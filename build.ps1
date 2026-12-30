@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 if(!(Test-Path domains.txt)){
     Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/nsfw-onlydomains.txt' -OutFile domains.tmp
@@ -9,5 +9,5 @@ if(!(Test-Path index.txt) -or !(Test-Path filter.pac.in) -or (Get-Item domains.t
     node compile.cjs
     if($LASTEXITCODE){throw 'Domain compilation failed'}
 }
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:FocusGuard.ico /optimize+ /r:System.Management.dll /out:FocusGuard.exe Window.cs Filter.cs Focus.cs Blacklist.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:FocusGuard.ico /optimize+ /r:System.Management.dll /out:FocusGuard.exe Window.cs Filter.cs Focus.cs Blacklist.cs Modes.cs
 if($LASTEXITCODE){throw 'Build failed'}
