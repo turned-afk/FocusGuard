@@ -1,0 +1,99 @@
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Runtime.InteropServices;
+
+partial class Window {
+    internal class Confirmation:AppForm {
+        internal readonly TextBox Goal=new TextBox();
+        readonly Label finish=new Label();
+        readonly System.Windows.Forms.Timer clock=new System.Windows.Forms.Timer{Interval=1000};
+        readonly int mode;
+        readonly Color color;
+
+        void Caption(string value,int y,int h,int size,Color tone,bool bold=false){
+            Controls.Add(new Label{Text=value,BackColor=y==78?Mix(bg,color,22f/255):bg,Bounds=new Rectangle(28,y,454,h),ForeColor=tone,
+                Font=new Font(AppForm.Face,size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel)});
+        }
+        void UpdateEnd(){
+            finish.Text="До "+DateTime.Now.AddMinutes(mode==1?720:Modes.Minutes).ToString("dd.MM.yyyy   ·   HH:mm:ss");
+        }
+        internal Confirmation(int i,int delay=0,bool request=false){
+            if(i==0&&delay==0)throw new ArgumentException("Выбери задержку");mode=i;color=accent[i];Text="FocusGuard";BackColor=bg;ForeColor=ink;DoubleBuffered=true;
+            ClientSize=new Size(510,424);FormBorderStyle=FormBorderStyle.FixedDialog;
+            MinimizeBox=MaximizeBox=false;StartPosition=FormStartPosition.CenterParent;
+            Caption(Modes.Names[i],23,39,26,ink,true);
+            string duration=request?delay+" ч":delay>0?"Бессрочно":i==1?"12 часов":Modes.Minutes+" мин";
+            Caption(duration,78,32,19,color,true);
+            finish.BackColor=Mix(bg,color,22f/255);finish.Bounds=new Rectangle(186,79,296,29);finish.Font=new Font(AppForm.Face,16,FontStyle.Regular,GraphicsUnit.Pixel);
+            finish.TextAlign=ContentAlignment.TopRight;Controls.Add(finish);
+            if(delay>0)finish.Text=request?"До отключения":"Задержка "+delay+" ч";
+            else {UpdateEnd();
+            clock.Tick+=(s,e)=>UpdateEnd();clock.Start();}Disposed+=(s,e)=>clock.Dispose();
+            Caption(request?"Фильтр останется включён ещё "+delay+" ч. Пока идёт отсчёт, запрос можно отменить в главном окне.":i==0?"Фильтр изменит настройки прокси Windows и закроет доступ к сайтам для взрослых и адресам из списка.":
+                i==1?"Игры, лаунчеры, Discord и приложения из списка закроются сразу. Сохрани всё, над чем работаешь.":
+                "Игры и приложения из списка закроются сразу. Через прокси Windows будут доступны только выбранные сайты с учётом фильтра 18+.",133,72,16,muted);
+            Caption("Текущая задача  ·  необязательно",215,27,15,ink,true);
+            var box=new Panel{Bounds=new Rectangle(30,245,450,40),BackColor=bg};
+            Goal.MaxLength=90;Goal.BackColor=Hex("222E40");Goal.ForeColor=ink;Goal.BorderStyle=BorderStyle.None;
+            Goal.Font=new Font(AppForm.Face,16,FontStyle.Regular,GraphicsUnit.Pixel);Goal.Bounds=new Rectangle(11,9,425,24);
+            box.Paint+=(s,e)=>{
+                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using(var path=Round(new Rectangle(0,0,449,39),11))
+                using(var fill=new SolidBrush(Goal.BackColor))
+                using(var edge=new Pen(Goal.Focused?color:Hex("344153"))){
+                    e.Graphics.FillPath(fill,path);e.Graphics.DrawPath(edge,path);
+                }
+            };
+            Goal.Enter+=(s,e)=>box.Invalidate();Goal.Leave+=(s,e)=>box.Invalidate();
+            box.Controls.Add(Goal);Controls.Add(box);
+            Caption(request?"Новый запрос запустит отсчёт заново.":delay>0?"После запроса фильтр останется включён ещё "+delay+" ч.":"Остановить сессию раньше срока нельзя.",305,30,15,Hex("FFC37E"));
+            var cancel=new ActionButton{Header=true,Tint=color,Tag="cancel",Text="Отмена",Bounds=new Rectangle(30,348,150,48),FlatStyle=FlatStyle.Flat,ForeColor=ink,
+                DialogResult=DialogResult.Cancel,Cursor=Cursors.Hand,Font=new Font(AppForm.Face,15,FontStyle.Regular,GraphicsUnit.Pixel)};
+            cancel.FlatAppearance.BorderColor=Hex("394862");
+            var go=new ActionButton{Text=request?"Отключить через "+delay+" ч":delay>0?"Включить бессрочно":"Включить на "+duration,Bounds=new Rectangle(194,348,286,48),Tint=color,
+                Cursor=Cursors.Hand,DialogResult=DialogResult.OK,Font=new Font(AppForm.Face,15,FontStyle.Bold,GraphicsUnit.Pixel)};
+
+            if(request){
+                foreach(Control c in Controls)if(c.Top>=215&&c.Top<305)c.Visible=false;
+                cancel.Top=go.Top=265;ClientSize=new Size(510,342);
+                foreach(Control c in Controls)if(c.Top==305)c.Top=212;
+            }
+            Controls.Add(cancel);Controls.Add(go);CancelButton=cancel;ActiveControl=cancel;
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            base.OnPaint(e);e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using(var shape=Round(new Rectangle(22,65,466,51),13))
+            using(var brush=new SolidBrush(Color.FromArgb(22,color)))e.Graphics.FillPath(brush,shape);
+        }
+    }
+}
+
+static class BlockPage {
+    public static readonly string[] Goals={"","",""};
+    static string Resource(string name){
+        using(var reader=new StreamReader(typeof(BlockPage).Assembly.GetManifestResourceStream(name)))return reader.ReadToEnd();
+    }
+    static readonly Lazy<string> template=new Lazy<string>(()=>Resource("blocked.html"));
+    static bool Allowed(string host){
+        return Modes.Permitted(host);
+    }
+    public static string Decision(string host){
+        host=host.TrimEnd('.').ToLowerInvariant();
+        if(host=="localhost"||host=="127.0.0.1"||host.Length>253||Uri.CheckHostName(host)==UriHostNameType.Unknown)return "null";
+        int i=-1;
+        if(Modes.Active(2)&&(!Allowed(host)||Filter.Blocked(host)))i=2;
+        if(Modes.Active(0)&&(i<0||Modes.End[0]>Modes.End[2])&&Filter.Blocked(host))i=0;
+        if(Preset.Site(host)&&(i<0||Preset.End>Modes.End[i]))return "{\"mode\":3,\"end\":"+((Preset.End.Ticks-621355968000000000L)/10000)+"}";
+        if(i<0||Modes.End[i]<=DateTime.UtcNow)return "null";
+        if(Modes.End[i]==DateTime.MaxValue)return "{\"mode\":0,\"indefinite\":true}";
+        var end=(Modes.End[i].Ticks-621355968000000000L)/10000;
+        return "{\"mode\":"+i+",\"end\":"+end+"}";
+    }
+    public static byte[] Html(string host){
+        return Encoding.UTF8.GetBytes(template.Value.Replace("show(STATE);","show("+Decision(host)+");"));
+    }
+    }

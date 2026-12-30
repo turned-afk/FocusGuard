@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Доступ ограничен · FocusGuard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 5%,#1b303a,transparent 58%),#10151f;color:#f3f6fb;font:16px/1.5 Manrope,"Segoe UI",sans-serif;padding:20px}
+main{width:min(480px,100%);padding:clamp(22px,6vw,42px);border:1px solid #334056;border-radius:26px;background:#1a2231;box-shadow:0 20px 70px #080c1466}
+header{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:650}svg{width:30px;color:#7de6c6}
+h1{font-size:clamp(23px,5vw,32px);letter-spacing:-.7px;margin:32px 0 6px}
+p,small{color:#afbed3;margin:0;font-size:15px}section{border-block:1px solid #334056;margin:24px 0;padding:20px 0}
+time{display:block;color:#7de6c6;font-weight:600;line-height:1.25;font-size:clamp(30px,8vw,48px);font-variant-numeric:tabular-nums}
+#goal{margin:0 0 24px;overflow-wrap:anywhere}button{background:#7de6c6;color:#10151f;border:0;border-radius:14px;width:100%;padding:14px;font:600 16px Manrope,"Segoe UI",sans-serif;cursor:pointer;transition:background .15s}
+button:hover{background:#a1f2da}button:focus-visible{outline:3px solid white;outline-offset:4px}
+</style>
+<main><header><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M7 25a13 13 0 1 1 18 0M16 16h15"/></svg>FocusGuard</header>
+<h1>Доступ ограничен</h1><p id="reason">Этот сайт недоступен во время активной сессии.</p>
+<section><small id="label">До окончания сессии</small><time>–:–:–</time><small id="until"></small></section>
+<div id="goal" hidden><small>Текущая задача</small><div id="task"></div></div>
+<button type="button">← &nbsp; Вернуться назад</button></main>
+<script>const el = s=>document.querySelector(s);
+const button=el("button");
+button.onclick=()=>{if(history.length>1)history.back();else window.close()};
+function show(state){
+  if(state && state.indefinite){el("#reason").textContent="Фильтр 18+ включён бессрочно.";el("section").hidden=true;return}
+  if(!state || !state.end){el("section").hidden=true;return}
+  el("#reason").textContent=state.mode===3?"Сайт закрыт твоим пресетом.":state.mode===2?"Этот сайт недоступен в режиме «Перезагрузка».":"Этот сайт заблокирован фильтром 18+.";
+  if(state.task){el("#task").textContent=state.task;el("#goal").hidden=false}
+  el("#until").textContent="До "+new Date(state.end).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});
+  function tick(){
+    const left=Math.max(0,Math.ceil((state.end-Date.now())/1000));
+    el("time").textContent=[Math.floor(left/3600),Math.floor(left/60)%60,left%60].map(x=>String(x).padStart(2,"0")).join(":");
+    if(left){setTimeout(tick,1000);return}
+    el("h1").textContent="Время истекло";el("#reason").textContent="Обнови страницу, чтобы проверить доступ.";
+    el("section").hidden=el("#goal").hidden=true;
+  }
+  tick();
+}
+ show(STATE);</script></html>

@@ -26,6 +26,11 @@ static class Focus {
         string name=Path.GetFileNameWithoutExtension(file);
         string path=file.Replace('/','\\').ToLowerInvariant();
         if(name.StartsWith("ShareX",StringComparison.OrdinalIgnoreCase)||path.Contains(@"\steamapps\common\sharex\"))return false;
+        var custom=Preset.Current;
+        if(custom!=null){
+            if(Array.Exists(custom.Apps,x=>String.Equals(x,file,StringComparison.OrdinalIgnoreCase)))return true;
+            if(!Modes.StandardGames)return false;
+        }
         if(Blacklist.App(file)||names.Contains(name))return true;
         if(path.Contains(@"\steamapps\common\")&&!path.Contains(@"\steamapps\common\steamworks shared\"))return true;
         return path.Contains(@"\epic games\")&&!path.Contains(@"\epic games\launcher\")||
@@ -34,26 +39,36 @@ static class Focus {
     }
     public static bool IsTarget(Process p){
         if(p.SessionId!=session||p.Id==ownPid)return false;
-        if(names.Contains(p.ProcessName))return true;
+        if(Modes.StandardGames&&names.Contains(p.ProcessName))return true;
         return Match(p.MainModule.FileName);
     }
-    public static bool TestMode;
+ #if TEST
     public static string TestPath;
+#endif
     static void Check(int id){
         if(DateTime.UtcNow.Ticks>=Interlocked.Read(ref until))return;
         try{
             using(var p=Process.GetProcessById(id)){
                 if(p.SessionId!=session)return;
-                if(TestMode){
+#if TEST
                     if(!String.Equals(p.MainModule.FileName,TestPath,StringComparison.OrdinalIgnoreCase))return;
-                }else if(!IsTarget(p))return;
-                if(DateTime.UtcNow.Ticks<Interlocked.Read(ref until))p.Kill();
+#else
+                if(!IsTarget(p))return;
+#endif
+                if(DateTime.UtcNow.Ticks<Interlocked.Read(ref until)){p.Kill();Stats.Event(3,DateTime.UtcNow);}
             }
         }catch(ArgumentException){}catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){ }
     }
     public static DateTime End(){return new DateTime(long.Parse(File.ReadAllText(State)),DateTimeKind.Utc);}
-    public static void Extend(DateTime end){Interlocked.Exchange(ref until,end.Ticks);}
+    public static void Extend(DateTime end){Interlocked.Exchange(ref until,end.Ticks);Scan();}
+    static void Scan(){
+#if !TEST
+        ThreadPool.QueueUserWorkItem(x=>{
+        foreach(var p in Process.GetProcesses()){using(p){Check(p.Id);}}
+    });
+#endif
+    }
     public static void Start(DateTime? managed=null){
         bool fresh=!managed.HasValue&&!File.Exists(State);
         var end=managed??(fresh?DateTime.UtcNow.AddHours(12):End());
@@ -68,9 +83,7 @@ static class Focus {
             watcher=w;Error="";
             Interlocked.Exchange(ref until,end.Ticks);
         }catch{w.Dispose();if(fresh&&File.Exists(State))File.Delete(State);throw;}
-        if(!TestMode)ThreadPool.QueueUserWorkItem(x=>{
-            foreach(var p in Process.GetProcesses()){using(p){Check(p.Id);}}
-        });
+        Scan();
     }
     public static void Stop(){
         if(File.Exists(State)&&DateTime.UtcNow<End())throw new InvalidOperationException("Срок ещё идёт.");

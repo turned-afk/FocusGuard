@@ -12,9 +12,9 @@ static class Blacklist {
     public static bool Site(string host){return sites.Contains(host);}
     public static bool App(string path){return apps.Contains(path);}
     public static string Pac(string script){
-        if(sites.Count==0)return script;
+        if(sites.Count==0||!Modes.StandardWeb&&Preset.Web)return script;
         return "var denied={"+string.Join(",",sites.Select(x=>"\""+x+"\":1"))+"};\n"+
-            script.Replace("if(maybe(host))","if(denied[host]===1||maybe(host))");
+            script.Replace("if(maybe(host))","if(denied[host]===1||maybe(host))").Replace("if(personal[host]","if(denied[host]===1||personal[host]");
     }
     public static string Domain(string input){
         Uri u;
@@ -25,7 +25,7 @@ static class Blacklist {
         if(!host.Contains("."))throw new Exception("Нужен полный домен — "+input);
         return host;
     }
-    static string AppPath(string path){
+    public static string AppPath(string path){
         if(path.Length<4||path[1]!=':'||path[2]!='\\')throw new Exception("Выбери локальный EXE-файл.");
         path=Path.GetFullPath(path);
         string name=Path.GetFileName(path).ToLowerInvariant();
@@ -43,8 +43,8 @@ static class Blacklist {
         }
     }
     public static void Edit(Form parent){
-        using(var f=new Form{Text="FocusGuard   /   Чёрный список",Icon=parent.Icon,BackColor=parent.BackColor,
-            ForeColor=Color.White,Font=new Font("Segoe UI",10),ClientSize=new Size(650,425),
+        using(var f=new AppForm{Text="FocusGuard   /   Чёрный список",Icon=parent.Icon,BackColor=parent.BackColor,
+            ForeColor=Color.White,Font=new Font(AppForm.Face,10),ClientSize=new Size(650,425),
             FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
             bool web=Modes.Active(0)||Modes.Active(2), games=Modes.Active(1)||Modes.Active(2);
             var mint=Color.FromArgb(125,230,198);
@@ -63,7 +63,7 @@ static class Blacklist {
                 f.Controls.Add(b);return b;
             };
             var add=button("+ Выбрать EXE",22,purple);
-            var remove=button("Убрать",174,Color.LightGray);
+            var remove=button("Убрать",174,panel);remove.ForeColor=Color.White;remove.FlatAppearance.BorderColor=Color.FromArgb(58,74,96);
             add.Enabled=remove.Enabled=!games;
             add.Click+=(s,e)=>{
                 using(var d=new OpenFileDialog{Filter="Приложения|*.exe",Multiselect=true,RestoreDirectory=true}){

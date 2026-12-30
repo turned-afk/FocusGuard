@@ -1,0 +1,165 @@
+﻿using System;
+using System.IO;
+using System.Diagnostics;
+using System.Windows.Forms;
+using System.Drawing;
+class Checks{
+    static void Assert(bool ok,string name){if(!ok)throw new Exception(name);}
+    static void Snapshot(Form f,string name){
+        f.FormBorderStyle=FormBorderStyle.None;f.ShowInTaskbar=false;
+        f.StartPosition=FormStartPosition.Manual;f.Location=new Point(-3000,-3000);
+        f.Show();Application.DoEvents();
+        if(f is Window)((Window)f).FinishPage();
+        using(var b=new Bitmap(f.Width,f.Height)){f.DrawToBitmap(b,f.ClientRectangle);b.Save(name+".png");}
+    }
+    public static void Run(){
+        try{
+            Blacklist.Verify();Stats.Verify();File.Delete("mock-activity.tsv");Stats.Load();Filter.State="mock-web.utc";
+            Focus.State="mock-focus.utc";
+            Focus.TestPath=Path.GetFullPath("MockGame.exe");
+            foreach(string x in new[]{"steam.exe","DiscordDevelopment.exe","EpicGamesLauncher.exe",@"C:\Soft\Steam\steamapps\common\Team Fortress 2\tf_win64.exe",@"D:\SteamLibrary\steamapps\common\Example\Game.exe"})
+                Assert(Focus.Match(x),x);
+            foreach(string x in new[]{@"C:\Soft\Steam\steamapps\common\ShareX\ShareX\ShareX.exe","ShareX_Launcher.exe","explorer.exe","Telegram.exe","chrome.exe"})
+                Assert(!Focus.Match(x),x);
+            Application.EnableVisualStyles();
+            using(var owner=new Window()){
+                AppForm.PreviewName="black";Blacklist.Edit(owner);
+                AppForm.PreviewName="setup";Modes.Setup(owner);AppForm.PreviewName=null;
+            }
+            using(var m=new TrayMenu()){
+                m.Items.Add("Открыть FocusGuard");
+                for(int i=0;i<3;i++)m.Items.Add(Modes.Summary(i)).Enabled=false;
+                m.Items.Add(new ToolStripSeparator());m.Items.Add("Выйти");
+                m.Size=m.GetPreferredSize(Size.Empty);
+                using(var b=new Bitmap(m.Width,m.Height)){m.DrawToBitmap(b,m.ClientRectangle);b.Save("menu.png");}
+            }
+            using(var win=new Window()){
+                win.FormBorderStyle=FormBorderStyle.None;win.ShowInTaskbar=false;win.StartPosition=FormStartPosition.Manual;win.Location=new Point(-3000,-3000);win.Show();Application.DoEvents();
+                using(var bitmap=new Bitmap(win.Width,win.Height)){win.FinishPage();win.DrawToBitmap(bitmap,new Rectangle(0,0,win.Width,win.Height));bitmap.Save("preview.png");}
+            }
+            Focus.Start();
+            Assert((Focus.End()-DateTime.UtcNow).TotalHours>11.99 && (Focus.End()-DateTime.UtcNow).TotalHours<=12,"deadline");
+            bool locked=false;
+            try{Focus.Stop();}catch(InvalidOperationException){locked=true;}
+            Assert(locked,"lock");
+            using(var p=Process.Start(Focus.TestPath)){
+                if(!p.WaitForExit(4500)){p.Kill();throw new Exception("event missed");}
+            }
+            Filter.Enable();
+            Assert(Filter.Active&&Focus.Running,"both");
+            using(var ui=new Window()){
+                ui.ShowInTaskbar=false;ui.StartPosition=FormStartPosition.Manual;ui.Location=new Point(-3000,-3000);ui.Show();Application.DoEvents();
+                using(var b=new Bitmap(ui.Width,ui.Height)){ui.FinishPage();ui.DrawToBitmap(b,new Rectangle(0,0,b.Width,b.Height));b.Save("active.png");}
+            }
+            File.WriteAllText(Focus.State,DateTime.UtcNow.AddSeconds(-1).Ticks.ToString());
+            Focus.Stop();Assert(Filter.Active&&!Focus.Running,"expiry");
+            File.WriteAllText(Filter.State,DateTime.UtcNow.AddSeconds(-1).Ticks.ToString());
+            Filter.Disable();
+            File.WriteAllText("mock-reset.utc",DateTime.UtcNow.AddMinutes(25).Ticks+"\n25\ngithub.com\n");
+            Modes.Load();
+            Assert(Filter.Address()==Filter.WorkUrl&&Focus.Running&&Modes.Active(2),"restore");
+            File.WriteAllText("work-test.js",Modes.Script(File.ReadAllText("filter.pac.in")));
+            Modes.Start(0,24);Modes.Start(1);
+            BlockPage.Goals[2]="Подготовка к экзамену";
+            Assert(AppForm.Face.Name=="Manrope","font");string reply=Program.Request(Filter.GuardPort,"GET http://test.invalid/");
+            Assert(reply.Contains("Доступ ограничен")&&!reply.Contains("экзамену")&&reply.Contains("sandbox allow-scripts"),"HTTP page");
+            using(var dlg=new Window.Confirmation(2)){
+                dlg.ShowInTaskbar=false;dlg.StartPosition=FormStartPosition.Manual;dlg.Location=new Point(-3000,-3000);
+                dlg.FormBorderStyle=FormBorderStyle.None;dlg.Goal.Text=BlockPage.Goals[2];dlg.Show();Application.DoEvents();
+                using(var pic=new Bitmap(dlg.Width,dlg.Height)){dlg.DrawToBitmap(pic,dlg.ClientRectangle);pic.Save("confirmation.png");}
+                dlg.Close();
+            }
+            Assert(Program.Request(Filter.GuardPort,"CONNECT sample.invalid:443").StartsWith("HTTP/1.1 403"),"rejected");
+            using(var form=new Window()){
+                form.FormBorderStyle=FormBorderStyle.None;form.ShowInTaskbar=false;
+                form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-3000,-3000);
+                form.Show();Application.DoEvents();
+                using(var bitmap=new Bitmap(form.Width,form.Height)){
+                    form.FinishPage();form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("timers.png");
+                    form.VerifyMotion();form.SelectPage(true);form.FinishPage();form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("stats.png");
+                }
+            }
+            Modes.End[2]=DateTime.UtcNow.AddSeconds(-1);
+            Modes.Expire();
+            Assert(Filter.Address()==Filter.Url&&Focus.Running,"overlap");
+            Modes.End[1]=Modes.End[0]=DateTime.UtcNow.AddSeconds(-1);
+            Modes.Expire();
+            Assert(!Modes.Any&&!Filter.Active&&!Focus.Running&&Filter.Address()=="","finish");
+            Stats.Load();var totals=Stats.Read();
+            long sessions=0,apps=0,requests=0;
+            foreach(var day in totals.Values){sessions+=day[2];apps+=day[3];requests+=day[4];Assert(day[0]==day[1],"overlap time");}
+            Assert(sessions==3&&apps==1&&requests==2&&File.Exists("mock-activity.tsv"),"stats");
+            foreach(int h in new[]{24,48,72}){
+                Modes.Start(0,h);
+                Assert(Modes.Delay==h&&!Modes.Pending&&Filter.Active&&Modes.Left(0)=="Бессрочно","indefinite");
+                Modes.End[0]=DateTime.MinValue;Modes.Load();
+                Assert(Modes.Delay==h&&Filter.Deadline()==DateTime.MaxValue&&Modes.Active(0),"restore indefinite");
+                Modes.RequestStop(false);
+                var deadline=Modes.End[0];
+                Modes.RequestStop(false);
+                Modes.End[0]=DateTime.MinValue;Modes.Load();
+                Assert(Modes.Pending&&Modes.End[0]==deadline&&Math.Abs((deadline-DateTime.UtcNow).TotalHours-h)<0.01,"restore delay");
+                if(h==24){
+                    using(var form=new Window())Snapshot(form,"pending");
+                    using(var form=new Window.DurationPicker())Snapshot(form,"duration");
+                    using(var form=new Window.Confirmation(0,h,true))Snapshot(form,"request");
+                    using(var form=new Window.Confirmation(0,h))Snapshot(form,"indefinite");
+                }
+                Modes.RequestStop(true);Modes.End[0]=DateTime.MinValue;Modes.Load();
+                Assert(!Modes.Pending&&Modes.Delay==h&&Filter.Active&&Modes.End[0]==DateTime.MaxValue,"cancel");
+                Modes.RequestStop(false);
+                if(h==48){
+                    Modes.Save(Filter.State,DateTime.UtcNow.AddSeconds(-1).Ticks+"\n"+h);
+                    Modes.End[0]=DateTime.MinValue;Modes.Load();
+                }else{Modes.End[0]=DateTime.UtcNow.AddSeconds(-1);Modes.Expire();}
+                Assert(!Modes.Any&&!Filter.Active&&Modes.Delay==0&&!File.Exists(Filter.State),"delayed finish");
+            }
+            var custom=new Preset{Name="Учёба",Minutes=45,Sites=new[]{"example.org","video.example.com"},Apps=new[]{Focus.TestPath}};
+            File.WriteAllText("mock-presets.xml",Preset.Encode(new[]{new Preset{Name="Учёба",Minutes=45,Sites=new[]{"youtube.com","twitch.tv"},Apps=new[]{@"C:\Games\Launcher.exe"}}}));
+            using(var form=new Window.Library())Snapshot(form,"library");
+            using(var form=new Window.Library()){
+                form.ShowInTaskbar=false;form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-3000,-3000);
+                form.Show();Application.DoEvents();
+                Assert(form.Region==null,"native DWM frame");
+                using(var b=new Bitmap(form.Width,form.Height)){
+                    form.DrawToBitmap(b,new Rectangle(0,0,b.Width,b.Height));
+                    var client=form.PointToScreen(Point.Empty);
+                    var p=new Point(client.X-form.Left+554,client.Y-form.Top+446);
+                    Assert(b.GetPixel(p.X,p.Y).ToArgb()==form.BackColor.ToArgb(),"button background");
+                    b.Save("framed.png");
+                }
+            }
+            File.Delete("mock-presets.xml");
+
+            Preset.Start(custom);
+            Assert(Filter.Active&&Focus.Running&&Modes.Any&&Focus.Match(Focus.TestPath)&&!Focus.Match("steam.exe"),"isolated EXE");
+            Assert(Filter.Blocked("sub.example.org")&&!Filter.Blocked("probe.focusguard.invalid"),"isolated web");
+            string pac=Program.Request(Filter.PacPort,"GET /guard.pac?custom");
+            Assert(pac.Contains("var personal="),"custom PAC");
+            File.WriteAllText("custom-test.js",pac.Substring(pac.IndexOf("var personal=",StringComparison.Ordinal)));
+            Modes.Start(0,48);Modes.Start(1);
+            Assert(Filter.Blocked("probe.focusguard.invalid")&&Focus.Match("steam.exe"),"combined");
+            Preset.Current=null;Modes.Load();
+            Assert(Preset.Current.Name=="Учёба"&&Modes.Delay==48,"restore combined");
+            Preset.End=Modes.End[0]=Modes.End[1]=DateTime.UtcNow.AddSeconds(-1);
+            Modes.Expire();
+            Assert(!Modes.Any&&!Filter.Active&&!Focus.Running&&Filter.Address()=="","combined expiry");
+            Preset.Start(new Preset{Name="Сайты",Minutes=2,Sites=new[]{"example.org"},Apps=new string[0]});
+            Assert(!Focus.Running&&Filter.Active,"normal locked");
+            Preset.End=DateTime.UtcNow.AddSeconds(-1);Modes.Expire();
+            Assert(!Modes.Any&&!Filter.Active,"custom expiry");
+            var demo=new System.Text.StringBuilder();
+            var random=new Random(42);
+            for(int i=364;i>=0;i--){
+                var day=DateTime.Today.AddDays(-i);
+                int mins=random.Next(100)<(i<90?73:42)?random.Next(15,295):0;
+                if(mins==0&&i>55)continue;
+                demo.AppendLine(day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)+"\t"+TimeSpan.FromMinutes(mins).Ticks+"\t"+(i<=55?TimeSpan.TicksPerHour:0)+"\t"+(mins>0?1:0)+"\t"+random.Next(4)+"\t"+random.Next(6));
+            }
+            File.WriteAllText("mock-activity.tsv",demo.ToString());Stats.Load();
+            using(var form=new Window()){form.SelectPage(true);Snapshot(form,"calendar");}
+            File.Delete("mock-activity.tsv");
+            File.WriteAllText("focus-test.txt","PASS");
+        }catch(Exception e){File.WriteAllText("focus-test.txt",e.ToString());Environment.ExitCode=1;}
+    }
+}
