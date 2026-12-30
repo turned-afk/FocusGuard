@@ -53,15 +53,16 @@ static class Focus {
         catch(System.ComponentModel.Win32Exception){ }
     }
     public static DateTime End(){return new DateTime(long.Parse(File.ReadAllText(State)),DateTimeKind.Utc);}
-    public static void Start(){
-        bool fresh=!File.Exists(State);
-        var end=fresh?DateTime.UtcNow.AddHours(12):End();
+    public static void Extend(DateTime end){Interlocked.Exchange(ref until,end.Ticks);}
+    public static void Start(DateTime? managed=null){
+        bool fresh=!managed.HasValue&&!File.Exists(State);
+        var end=managed??(fresh?DateTime.UtcNow.AddHours(12):End());
         if(end<=DateTime.UtcNow){Stop();return;}
         var w=new ManagementEventWatcher("SELECT * FROM Win32_ProcessStartTrace WHERE SessionID="+session);
         w.EventArrived+=(sender,e)=>Check(Convert.ToInt32(e.NewEvent["ProcessID"]));
         w.Stopped+=(sender,e)=>{if(watcher==sender)Error="Служба наблюдения остановлена";};
         try{
-            w.Start();
+            Error="";w.Start();
             if(fresh){File.WriteAllText(State+".new",end.Ticks.ToString());File.Move(State+".new",State);}
             Filter.SetLogin(true);
             watcher=w;Error="";
@@ -80,5 +81,3 @@ static class Focus {
         if(!File.Exists(Filter.State))Filter.SetLogin(false);
     }
 }
-
-

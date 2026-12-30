@@ -16,7 +16,7 @@ static class Blacklist {
         return "var denied={"+string.Join(",",sites.Select(x=>"\""+x+"\":1"))+"};\n"+
             script.Replace("if(maybe(host))","if(denied[host]===1||maybe(host))");
     }
-    static string Domain(string input){
+    public static string Domain(string input){
         Uri u;
         if(!Uri.TryCreate(input.Contains("://")?input:"https://"+input,UriKind.Absolute,out u)
             ||(u.Scheme!="https"&&u.Scheme!="http")||u.UserInfo!=""||u.HostNameType!=UriHostNameType.Dns)
@@ -46,7 +46,7 @@ static class Blacklist {
         using(var f=new Form{Text="FocusGuard   /   Чёрный список",Icon=parent.Icon,BackColor=parent.BackColor,
             ForeColor=Color.White,Font=new Font("Segoe UI",10),ClientSize=new Size(650,425),
             FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
-            bool web=File.Exists(Filter.State), games=File.Exists(global::Focus.State);
+            bool web=Modes.Active(0)||Modes.Active(2), games=Modes.Active(1)||Modes.Active(2);
             var mint=Color.FromArgb(125,230,198);
             var purple=Color.FromArgb(187,168,255);
             Action<string,int,Color> label=(t,y,c)=>f.Controls.Add(new Label{Text=t,ForeColor=c,AutoSize=true,Location=new Point(20,y)});

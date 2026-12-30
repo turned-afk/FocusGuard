@@ -16,14 +16,29 @@ static class Filter {
     public const string Url="http://127.0.0.1:39173/guard.pac";
     public const string NetKey=@"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     public const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+    public const string WorkUrl="http://127.0.0.1:39173/work.pac";
+    public static string CurrentUrl{get{return Modes.Active(2)?WorkUrl:Url;}}
+    public static void ClearRoute(){if(Address()==Url||Address()==WorkUrl)SetAddress(false);}
+    public static void RefreshRoute(){
+        string old=Address();
+        if(old!=""&&old!=Url&&old!=WorkUrl)throw new Exception("В Windows уже задан другой сценарий прокси.");
+        if(old!=CurrentUrl)SetAddress(true);
+    }
+    public static void VerifyFiles(){
+        if(!File.Exists("index.txt")||new FileInfo("index.txt").Length<1000000||!File.Exists("filter.pac.in"))
+            throw new Exception("Не найдена база сайтов. Восстанови файлы в папке data.");
+        var pacText=File.ReadAllText("filter.pac.in");
+        if(!pacText.Contains("function FindProxyForURL")||!pacText.Contains("if(isPlainHostName(host)")||!pacText.Contains("if(maybe(host))")||pacText.Length<786432)
+            throw new Exception("Повреждён файл filter.pac.in");
+    }
     public static string State="deadline.utc";
     public static bool Testing;
     static string testUrl="";
     static void SetAddress(bool enabled){
-        if(Testing){testUrl=enabled?Url:"";return;}
+        if(Testing){testUrl=enabled?CurrentUrl:"";return;}
         using(var key=Registry.CurrentUser.OpenSubKey(NetKey,true)){
-            if(enabled)key.SetValue("AutoConfigURL",Url);
-            else if(Address()==Url)key.DeleteValue("AutoConfigURL",false);
+            if(enabled)key.SetValue("AutoConfigURL",CurrentUrl);
+            else if(Address()==Url||Address()==WorkUrl)key.DeleteValue("AutoConfigURL",false);
         }
         Notify();
     }
@@ -32,7 +47,7 @@ static class Filter {
         if(Testing)return;
         using(var run=Registry.CurrentUser.CreateSubKey(RunKey)){
             if(enabled)run.SetValue("FocusGuard","\""+Application.ExecutablePath+"\" /background");
-            else run.DeleteValue("FocusGuard",false);
+            else if((string)run.GetValue("FocusGuard","")=="\""+Application.ExecutablePath+"\" /background")run.DeleteValue("FocusGuard",false);
         }
     }
     static byte[] data;
@@ -98,8 +113,8 @@ static class Filter {
             string[] first=header.Split('\n')[0].Trim().Split(' ');
             if(first.Length!=3)return;
             if(script){
-                if(first[0]!="GET"||first[1]!="/guard.pac")return;
-                var data=Blacklist.Pac(File.ReadAllText("filter.pac.in")).Replace("\"ROUTE\"","\""+Route()+"\"");
+                if(first[0]!="GET"||(first[1]!="/guard.pac"&&first[1]!="/work.pac"))return;
+                var data=Modes.Script(Blacklist.Pac(File.ReadAllText("filter.pac.in"))).Replace("\"ROUTE\"","\""+Route()+"\"");
                 await Reply(io,"200 OK","application/x-ns-proxy-autoconfig",Encoding.ASCII.GetBytes(data));
                 return;
             }
@@ -107,7 +122,7 @@ static class Filter {
             Uri url;
             if(!Uri.TryCreate(tunnel?"https://"+first[1]:first[1],UriKind.Absolute,out url)||url.UserInfo.Length!=0)return;
             string host=url.IdnHost.ToLowerInvariant();
-            if(Blocked(host)){
+            if(Modes.Active(2)||Blocked(host)){
                 await Reply(io,"403 Forbidden","text/plain",Encoding.ASCII.GetBytes("FocusGuard"));
                 return;
             }
@@ -148,7 +163,7 @@ static class Filter {
         Task.Run(()=>Listen(pac,true));
         Task.Run(()=>Listen(guard,false));
     }
-    public static void StopServers(){Active=false;pac.Stop();guard.Stop();}
+    public static void StopServers(){Active=false;pac.Stop();guard.Stop();data=null;}
     public static string Address(){
         if(Testing)return testUrl;
         using(var k=Registry.CurrentUser.OpenSubKey(NetKey))return (string)k.GetValue("AutoConfigURL","");
@@ -157,9 +172,9 @@ static class Filter {
         InternetSetOption(IntPtr.Zero,39,IntPtr.Zero,0);
         InternetSetOption(IntPtr.Zero,37,IntPtr.Zero,0);
     }
-    public static void Enable(){
-        if(Address()!=""&&Address()!=Url)throw new Exception("В Windows уже задан другой файл автоконфигурации прокси.");
-        bool fresh=!File.Exists(State);
+    public static void Enable(bool managed=false){VerifyFiles();
+        if(Address()!=""&&Address()!=Url&&Address()!=WorkUrl)throw new Exception("В Windows уже задан другой файл автоконфигурации прокси.");
+        bool fresh=!managed&&!File.Exists(State);
         StartServers();
         try{
             if(fresh){File.WriteAllText(State+".new",DateTime.UtcNow.AddDays(14).Ticks.ToString());File.Move(State+".new",State);}
@@ -171,7 +186,7 @@ static class Filter {
                 SetLogin(false);
                 File.Delete(State);
             }
-            StopServers();throw;
+            ClearRoute();StopServers();throw;
         }
     }
     public static void Disable(){
@@ -182,6 +197,3 @@ static class Filter {
         StopServers();
     }
 }
-
-
-
