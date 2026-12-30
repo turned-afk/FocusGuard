@@ -44,22 +44,22 @@ static class Blacklist {
     }
     public static void Edit(Form parent){
         using(var f=new AppForm{Text="FocusGuard   /   Чёрный список",Icon=parent.Icon,BackColor=parent.BackColor,
-            ForeColor=Color.White,Font=new Font(AppForm.Face,10),ClientSize=new Size(650,425),
+            ForeColor=Color.White,Font=new Font(AppForm.Face,14,FontStyle.Regular,GraphicsUnit.Pixel),ClientSize=new Size(650,425),
             FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
             bool web=Modes.Active(0)||Modes.Active(2), games=Modes.Active(1)||Modes.Active(2);
-            var mint=Color.FromArgb(125,230,198);
-            var purple=Color.FromArgb(187,168,255);
+            var mint=AppForm.Mint;
+            var purple=AppForm.Violet;
             Action<string,int,Color> label=(t,y,c)=>f.Controls.Add(new Label{Text=t,ForeColor=c,AutoSize=true,Location=new Point(20,y)});
-            label("Сайты   /   Фильтр 18+      "+(web?"До конца режима только просмотр":"По одному домену в строке, включая поддомены"),17,mint);
-            label("Приложения   /   Фокус      "+(games?"До конца режима только просмотр":"Блокировка по пути к файлу"),184,purple);
+            label("Сайты   ·   "+(web?"До конца режима только просмотр":"По одному домену в строке. Поддомены учтём сами."),17,mint);
+            label("Приложения   ·   "+(games?"До конца режима только просмотр":"Блокировка по пути к файлу"),184,purple);
             var panel=Color.FromArgb(30,40,56);
             var domains=new TextBox{Multiline=true,ReadOnly=web,ScrollBars=ScrollBars.Vertical,WordWrap=false,
                 Lines=sites.OrderBy(x=>x).ToArray(),Bounds=new Rectangle(22,47,606,119),BackColor=panel,ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
             var list=new ListBox{HorizontalScrollbar=true,Bounds=new Rectangle(22,215,606,125),BackColor=panel,ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
             list.Items.AddRange(apps.OrderBy(x=>x).ToArray());
-            f.Controls.AddRange(new Control[]{domains,list});
+            f.FieldBox(domains,new Rectangle(22,47,606,119));f.FieldBox(list,new Rectangle(22,215,606,125));
             Func<string,int,Color,Button> button=(t,x,c)=>{
-                var b=new Button{Text=t,Bounds=new Rectangle(x,360,144,40),BackColor=c,ForeColor=Color.Black,FlatStyle=FlatStyle.Flat};
+                var b=AppForm.ButtonFor(t,new Rectangle(x,360,144,40),c==panel?mint:c,c!=mint);
                 f.Controls.Add(b);return b;
             };
             var add=button("+ Выбрать EXE",22,purple);
@@ -69,7 +69,7 @@ static class Blacklist {
                 using(var d=new OpenFileDialog{Filter="Приложения|*.exe",Multiselect=true,RestoreDirectory=true}){
                     if(d.ShowDialog(f)!=DialogResult.OK)return;
                     try{foreach(var p in d.FileNames)if(!list.Items.Contains(AppPath(p)))list.Items.Add(p);}
-                    catch(Exception ex){MessageBox.Show(f,ex.Message);}
+                    catch(Exception ex){AppForm.Notice(f,ex.Message);}
                 }
             };
             remove.Click+=(s,e)=>{if(list.SelectedIndex>=0)list.Items.RemoveAt(list.SelectedIndex);};
@@ -82,7 +82,7 @@ static class Blacklist {
                     File.WriteAllLines(tmp,a.Select(x=>"D "+x).Concat(b.Select(x=>"A "+x)));
                     if(File.Exists(FileName))File.Replace(tmp,FileName,null);else File.Move(tmp,FileName);
                     sites=a;apps=b;f.Close();
-                }catch(Exception ex){MessageBox.Show(f,ex.Message,"FocusGuard");}
+                }catch(Exception ex){AppForm.Notice(f,ex.Message,"FocusGuard");}
             };
             f.ShowDialog(parent);
         }

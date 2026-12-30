@@ -8,7 +8,7 @@ $env:TMP=$pwd.Path
 $csc='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /target:winexe /out:MockGame.exe ..\tests\Mock.cs
 if($LASTEXITCODE){throw "Mock build failed"}
-& $csc /nologo /target:winexe /define:TEST /win32icon:..\assets\FocusGuard.ico /optimize+ /r:System.Management.dll /out:Next.exe ..\src\ui\Window.cs ..\src\windows\Filter.cs ..\src\windows\Focus.cs ..\src\core\Blacklist.cs ..\src\core\Modes.cs ..\src\core\Stats.cs ..\src\ui\BlockPage.cs ..\src\ui\Theme.cs ..\src\core\Presets.cs /resource:..\assets\Manrope.ttf,Manrope.ttf /resource:..\licenses\Manrope-OFL.txt,Manrope-OFL.txt /resource:..\assets\blocked.html,blocked.html ..\tests\Checks.cs
+& $csc /nologo /target:winexe /define:TEST /win32icon:..\assets\FocusGuard.ico /optimize+ /r:System.Management.dll /out:Next.exe ..\src\ui\Window.cs ..\src\windows\Filter.cs ..\src\windows\Focus.cs ..\src\core\Blacklist.cs ..\src\core\Modes.cs ..\src\core\Stats.cs ..\src\ui\BlockPage.cs ..\src\ui\Theme.cs ..\src\ui\Options.cs ..\src\core\Presets.cs /resource:..\assets\Manrope.ttf,Manrope.ttf /resource:..\licenses\Manrope-OFL.txt,Manrope-OFL.txt /resource:..\assets\blocked.html,blocked.html ..\tests\Checks.cs
 if($LASTEXITCODE){throw 'compile'}
 $p=Start-Process .\Next.exe -ArgumentList /verify-focus -PassThru -Wait -WindowStyle Hidden
 Get-Content focus-test.txt

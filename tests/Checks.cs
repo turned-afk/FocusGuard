@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.IO;
+using System.Linq;
 using System.Diagnostics;
 using System.Windows.Forms;
 using System.Drawing;
@@ -24,11 +25,13 @@ class Checks{
             Application.EnableVisualStyles();
             using(var owner=new Window()){
                 AppForm.PreviewName="black";Blacklist.Edit(owner);
+                AppForm.PreviewName="error";AppForm.Notice(owner,"Добавь сайт или приложение.");
+                AppForm.PreviewName="notice";AppForm.Notice(owner,"Удалить выбранный пресет?","FocusGuard",true);
                 AppForm.PreviewName="setup";Modes.Setup(owner);AppForm.PreviewName=null;
             }
             using(var m=new TrayMenu()){
                 m.Items.Add("Открыть FocusGuard");
-                for(int i=0;i<3;i++)m.Items.Add(Modes.Summary(i)).Enabled=false;
+                for(int i=0;i<3;i++){var row=m.Items.Add(Modes.Summary(i));row.Tag=i;row.Enabled=false;}
                 m.Items.Add(new ToolStripSeparator());m.Items.Add("Выйти");
                 m.Size=m.GetPreferredSize(Size.Empty);
                 using(var b=new Bitmap(m.Width,m.Height)){m.DrawToBitmap(b,m.ClientRectangle);b.Save("menu.png");}
@@ -47,9 +50,27 @@ class Checks{
             }
             Filter.Enable();
             Assert(Filter.Active&&Focus.Running,"both");
+            Filter.ClearRoute();
+            Assert(Filter.Address()=="","simulate lost PAC");
+            Filter.RefreshRoute();
+            Assert(Filter.Address()==Filter.Url,"restore lost PAC");
+            foreach(bool enabled in new[]{false,true,false}){
+                Filter.MockHapp=enabled;
+                Filter.RefreshRoute();
+                Assert(Filter.Address()==Filter.Url+(enabled?"?happ":""),"proxy switch");
+                string routePac=Program.Request(Filter.PacPort,"GET /guard.pac");
+                Assert(routePac.Contains("39174") && routePac.Contains(enabled?"return \"PROXY 127.0.0.1:10809\";":"return \"DIRECT\";}"),"routePac route");
+                File.WriteAllText(enabled?"happ-test.js":"direct-test.js",routePac.Substring(routePac.IndexOf("\r\n\r\n")+4));
+            }
             using(var ui=new Window()){
                 ui.ShowInTaskbar=false;ui.StartPosition=FormStartPosition.Manual;ui.Location=new Point(-3000,-3000);ui.Show();Application.DoEvents();
                 using(var b=new Bitmap(ui.Width,ui.Height)){ui.FinishPage();ui.DrawToBitmap(b,new Rectangle(0,0,b.Width,b.Height));b.Save("active.png");}
+                for(int pass=0;pass<2;pass++){
+                    ui.WindowState=FormWindowState.Minimized;Application.DoEvents();
+                    Assert(!ui.Visible,"minimize to tray");
+                    Program.RestoreWindow(ui);Application.DoEvents();
+                    Assert(ui.Visible && ui.WindowState==FormWindowState.Normal,"restore from tray");
+                }
             }
             File.WriteAllText(Focus.State,DateTime.UtcNow.AddSeconds(-1).Ticks.ToString());
             Focus.Stop();Assert(Filter.Active&&!Focus.Running,"expiry");
@@ -61,6 +82,14 @@ class Checks{
             File.WriteAllText("work-test.js",Modes.Script(File.ReadAllText("filter.pac.in")));
             Modes.Start(0,24);Modes.Start(1);
             BlockPage.Goals[2]="Подготовка к экзамену";
+            using(var m=new TrayMenu()){
+                m.Items.Add("Открыть FocusGuard");
+                for(int i=0;i<3;i++){var row=m.Items.Add(Modes.Summary(i));row.Tag=i;row.Enabled=false;}
+                m.Items.Add(new ToolStripSeparator());m.Items.Add("Выйти").Enabled=false;
+                m.Size=m.GetPreferredSize(Size.Empty);
+                using(var b=new Bitmap(m.Width,m.Height)){m.DrawToBitmap(b,m.ClientRectangle);b.Save("menu-active.png");}
+                Assert(m.Items[1].Bounds.Right<=m.Width,"tray width");
+            }
             Assert(AppForm.Face.Name=="Manrope","font");string reply=Program.Request(Filter.GuardPort,"GET http://test.invalid/");
             Assert(reply.Contains("Доступ ограничен")&&!reply.Contains("экзамену")&&reply.Contains("sandbox allow-scripts"),"HTTP page");
             using(var dlg=new Window.Confirmation(2)){
@@ -77,6 +106,12 @@ class Checks{
                 using(var bitmap=new Bitmap(form.Width,form.Height)){
                     form.FinishPage();form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("timers.png");
                     form.VerifyMotion();form.SelectPage(true);form.FinishPage();form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("stats.png");
+                    form.Navigate(2);form.FinishPage();
+                    var toggle=form.Controls.OfType<Button>().First(c=>c.Visible&&c.Text=="Вкл");
+                    toggle.PerformClick();Assert(!Preferences.Motion,"toggle motion");
+                    toggle.PerformClick();Assert(Preferences.Motion,"restore motion");
+                    form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("settings.png");
+                    form.Navigate(0);form.FinishPage();
                 }
             }
             Modes.End[2]=DateTime.UtcNow.AddSeconds(-1);
@@ -116,7 +151,10 @@ class Checks{
             }
             var custom=new Preset{Name="Учёба",Minutes=45,Sites=new[]{"example.org","video.example.com"},Apps=new[]{Focus.TestPath}};
             File.WriteAllText("mock-presets.xml",Preset.Encode(new[]{new Preset{Name="Учёба",Minutes=45,Sites=new[]{"youtube.com","twitch.tv"},Apps=new[]{@"C:\Games\Launcher.exe"}}}));
-            using(var form=new Window.Library())Snapshot(form,"library");
+            using(var form=new Window.Library()){Snapshot(form,"library");form.VerifyDraft();}
+            AppForm.PreviewName="toast";
+            using(var notification=new Popup("Мои пресеты","Изменения сохранены"))notification.ShowDialog();
+            AppForm.PreviewName=null;
             using(var form=new Window.Library()){
                 form.ShowInTaskbar=false;form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-3000,-3000);
                 form.Show();Application.DoEvents();
@@ -124,11 +162,31 @@ class Checks{
                 using(var b=new Bitmap(form.Width,form.Height)){
                     form.DrawToBitmap(b,new Rectangle(0,0,b.Width,b.Height));
                     var client=form.PointToScreen(Point.Empty);
-                    var p=new Point(client.X-form.Left+554,client.Y-form.Top+446);
+                    var p=new Point(client.X-form.Left+AppForm.Px(711),client.Y-form.Top+AppForm.Px(448));
                     Assert(b.GetPixel(p.X,p.Y).ToArgb()==form.BackColor.ToArgb(),"button background");
                     b.Save("framed.png");
                 }
             }
+            var sample=Preset.Decode(File.ReadAllText("mock-presets.xml"))[0];
+            Assert(Window.Preview.WouldBlock(0,sample,"sub."+sample.Sites[0],false),"custom preview");
+            Assert(!Window.Preview.WouldBlock(0,sample,sample.Sites[0]+".invalid",false),"suffix boundary");
+            Assert(Window.Preview.WouldBlock(0,sample,sample.Apps[0],true),"custom application");
+            Assert(!Window.Preview.WouldBlock(1,null,"probe.focusguard.invalid",false),"focus ignores domains");
+            Assert(Window.Preview.WouldBlock(2,null,"unknown.invalid",false),"work list");
+            Assert(Window.Preview.WouldBlock(1,null,@"C:\Games\Steam.exe",true),"focus preview");
+            Assert(!Window.Preview.WouldBlock(0,null,@"C:\Games\Steam.exe",true),"filter EXE");
+            Assert(Window.Preview.WouldBlock(0,null,"probe.focusguard.invalid",false),"filter preview");
+            using(var f=new Window.Preview(sample,true))Snapshot(f,"review");
+            using(var f=new Window.Preview(null,false))Snapshot(f,"simulation");
+            using(var f=new Window()){
+                f.StartPosition=FormStartPosition.Manual;f.Location=new Point(-3000,-3000);f.ShowInTaskbar=false;f.Show();
+                f.ClientSize=new Size(916,512);Application.DoEvents();
+                using(var b=new Bitmap(916,512)){f.DrawToBitmap(b,f.ClientRectangle);b.Save("compact.png");}
+                f.Navigate(2);f.FinishPage();f.ClientSize=new Size(1290,750);Application.DoEvents();
+                Assert(f.Controls.Cast<Control>().Where(c=>c.Visible).All(c=>f.ClientRectangle.Contains(c.Bounds)),"resize");
+            }
+            Preferences.Minutes=90;Preferences.Save();Preferences.Minutes=25;Preferences.Load();
+            Assert(Preferences.Minutes==90,"saved preferences");Preferences.Minutes=45;File.Delete("mock-options.txt");
             File.Delete("mock-presets.xml");
 
             Preset.Start(custom);

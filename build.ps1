@@ -11,6 +11,6 @@ if(!(Test-Path index.txt) -or !(Test-Path filter.pac.in) -or (Get-Item domains.t
     node ..\tools\compile.cjs
     if($LASTEXITCODE){throw 'Domain compilation failed'}
 }
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:..\assets\FocusGuard.ico /optimize+ /r:System.Management.dll /out:FocusGuard.exe ..\src\ui\Window.cs ..\src\windows\Filter.cs ..\src\windows\Focus.cs ..\src\core\Blacklist.cs ..\src\core\Modes.cs ..\src\core\Stats.cs ..\src\ui\BlockPage.cs ..\src\ui\Theme.cs ..\src\core\Presets.cs /resource:..\assets\Manrope.ttf,Manrope.ttf /resource:..\licenses\Manrope-OFL.txt,Manrope-OFL.txt /resource:..\assets\blocked.html,blocked.html
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:..\assets\FocusGuard.ico /optimize+ /r:System.Management.dll /out:FocusGuard.exe ..\src\ui\Window.cs ..\src\windows\Filter.cs ..\src\windows\Focus.cs ..\src\core\Blacklist.cs ..\src\core\Modes.cs ..\src\core\Stats.cs ..\src\ui\BlockPage.cs ..\src\ui\Theme.cs ..\src\ui\Options.cs ..\src\core\Presets.cs /resource:..\assets\Manrope.ttf,Manrope.ttf /resource:..\licenses\Manrope-OFL.txt,Manrope-OFL.txt /resource:..\assets\blocked.html,blocked.html
 if($LASTEXITCODE){throw 'Build failed'}
 } finally { Pop-Location }

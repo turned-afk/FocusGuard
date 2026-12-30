@@ -22,15 +22,17 @@ static class Focus {
         "cs2","csgo","dota2","gmod","hl2","hl2_win64","tf_win64","GTA5","GTA5_Enhanced","RDR2","DayZ_x64",
         "TslGame","r5apex","Overwatch","Terraria","Stardew Valley","RustClient","GenshinImpact","osu","WorldOfTanks"
     };
-    public static bool Match(string file){
+    public static bool Match(string file){return Rule(file,Preset.Current,Preset.Current==null||Modes.StandardGames);}
+    internal static bool Rule(string file,Preset custom,bool standard){
         string name=Path.GetFileNameWithoutExtension(file);
         string path=file.Replace('/','\\').ToLowerInvariant();
         if(name.StartsWith("ShareX",StringComparison.OrdinalIgnoreCase)||path.Contains(@"\steamapps\common\sharex\"))return false;
-        var custom=Preset.Current;
+
         if(custom!=null){
             if(Array.Exists(custom.Apps,x=>String.Equals(x,file,StringComparison.OrdinalIgnoreCase)))return true;
-            if(!Modes.StandardGames)return false;
+
         }
+        if(!standard)return false;
         if(Blacklist.App(file)||names.Contains(name))return true;
         if(path.Contains(@"\steamapps\common\")&&!path.Contains(@"\steamapps\common\steamworks shared\"))return true;
         return path.Contains(@"\epic games\")&&!path.Contains(@"\epic games\launcher\")||

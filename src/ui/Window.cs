@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -12,8 +12,8 @@ using Microsoft.Win32;
 
 partial class Window:AppForm{
     static Color Hex(string code){return ColorTranslator.FromHtml("#"+code);}
-    static readonly Color bg=Hex("10151F"),ink=Hex("F3F6FB"),muted=Hex("B4BFD1");
-    static readonly Color[] accent={Hex("72EBC8"),Hex("C1AAFF"),Hex("FFB884")};
+    static readonly Color bg=Hex("101119"),ink=Hex("F5F5FC"),muted=Hex("B6B8CD");
+    static readonly Color[] accent={Hex("7BE7D3"),Hex("B3A6FF"),Hex("FFB98E")};
     readonly Button[] actions=new Button[3];
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer();
     internal static GraphicsPath Round(Rectangle r,int radius){
@@ -36,6 +36,8 @@ partial class Window:AppForm{
     Bitmap presetsFrame,statsFrame;
     const int contentTop=76;
     void ShowActions(bool visible){
+        foreach(var option in preferences)option.Visible=transition==0&&page==2;
+        visible=visible&&page==0;
         library.Visible=visible;
         foreach(var b in actions)b.Visible=visible;
     }
@@ -44,15 +46,15 @@ partial class Window:AppForm{
         if(statsFrame!=null)statsFrame.Dispose();
         presetsFrame=statsFrame=null;
     }
-    Bitmap RenderPage(bool stats){
+    Bitmap RenderPage(int target){
         var b=new Bitmap(ClientSize.Width,ClientSize.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(b)){
             g.Clear(bg);g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            PaintContent(g,ClientRectangle,stats);
-            if(!stats)foreach(Control c in Controls){
+            Transform(g);if(target==2)PaintOptions(g);else PaintContent(g,new Rectangle(0,0,904,493),target==1);g.ResetTransform();
+            if(target!=1)foreach(Control c in Controls){
                 var button=c as ActionButton;
-                if(button==null||button.Top<contentTop)continue;
+                if(button==null||button.Top<Y(contentTop)||preferences.Contains(button)!=(target==2))continue;
                 var state=g.Save();
                 g.TranslateTransform(button.Left,button.Top);
                 g.SetClip(button.ClientRectangle);
@@ -62,9 +64,9 @@ partial class Window:AppForm{
         }
         return b;
     }
-    float phase,fromPhase;
+    float phase;
     void PaintMotion(Graphics g){
-        var area=new Rectangle(0,contentTop,ClientSize.Width,ClientSize.Height-contentTop);
+        var area=new Rectangle(0,Y(contentTop),ClientSize.Width,ClientSize.Height-Y(contentTop));
         var state=g.Save();
         g.SetClip(area,CombineMode.Intersect);
         float opacity=Math.Abs(2f*phase-1f);
@@ -74,23 +76,18 @@ partial class Window:AppForm{
             g.FillRectangle(veil,area);
         g.Restore(state);
     }
-    void EnterPage(){
-        if(presetsFrame==null){
-            presetsFrame=RenderPage(false);statsFrame=RenderPage(true);
-            ShowActions(false);
-        }
-        fromMarker=marker;fromPhase=phase;
-        transition=Stopwatch.GetTimestamp();
-        if(!SystemInformation.IsMenuAnimationEnabled){FinishPage();return;}
-        Animate();
+    void EnterPage(int old){
+        if(!Preferences.Motion||!SystemInformation.IsMenuAnimationEnabled){FinishPage();return;}
+        presetsFrame=RenderPage(old);statsFrame=RenderPage(page);
+        fromMarker=marker;phase=0;transition=Stopwatch.GetTimestamp();
+        ShowActions(false);Animate();
     }
     void MovePage(double ms){
-        double t=Math.Min(1,ms/(300*Math.Max(.12,Math.Abs((statsPage?1:0)-fromPhase))));
-        phase=fromPhase+((statsPage?1:0)-fromPhase)*(float)t;
-        float progress=(float)(t*t*(3-2*t));
-        marker=fromMarker+((statsPage?1:0)-fromMarker)*progress;
-        if(t>=1){transition=0;phase=marker=statsPage?1:0;ReleaseFrames();ShowActions(!statsPage);}
-        Invalidate(new Rectangle(0,63,ClientSize.Width,ClientSize.Height-63));
+        double t=Math.Min(1,ms/300);
+        phase=(float)t;
+        marker=fromMarker+(page-fromMarker)*(float)(t*t*(3-2*t));
+        if(t>=1){transition=0;marker=page;ReleaseFrames();ShowActions(page==0);}
+        Invalidate(ScreenBox(new Rectangle(0,63,904,430)));
     }
     internal void FinishPage(){MovePage(330);}
 #if TEST
@@ -110,7 +107,7 @@ partial class Window:AppForm{
 #endif
     void CancelMotion(){
         generation++;pending=false;transition=0;ReleaseFrames();if(!IsDisposed&&!Disposing)ShowActions(!statsPage);
-        phase=marker=statsPage?1:0;
+        marker=page;phase=1;
         Array.Clear(glow,0,3);over=-1;
     }
     void Animate(){
@@ -143,7 +140,7 @@ partial class Window:AppForm{
     }
     void Frame(){
         long now=Stopwatch.GetTimestamp();
-        float step=SystemInformation.IsMenuAnimationEnabled?(float)(1-Math.Exp(-20.0*(now-lastFrame)/Stopwatch.Frequency)):1f;
+        float step=Preferences.Motion&&SystemInformation.IsMenuAnimationEnabled?(float)(1-Math.Exp(-20.0*(now-lastFrame)/Stopwatch.Frequency)):1f;
         lastFrame=now;
         bool busy=false;
         if(transition!=0){
@@ -151,7 +148,7 @@ partial class Window:AppForm{
             busy=transition!=0;
         }
         for(int i=0;i<3;i++)if(Ease(ref glow[i],i==over?1:0,step)){
-            Invalidate(new Rectangle(20+i*290,86,283,345));busy=true;
+            Invalidate(ScreenBox(new Rectangle(20+i*290,86,283,345)));busy=true;
         }
         foreach(Control control in Controls){
             var b=control as ActionButton;
@@ -159,12 +156,12 @@ partial class Window:AppForm{
         }
         if(!busy)pending=false;
     }
-    void Track(){if(statsPage)return;
-        Point q=PointToClient(Cursor.Position);int next=-1;
+    void Track(){if(page!=0)return;
+        Point q=LocalPoint(PointToClient(Cursor.Position));int next=-1;
         for(int i=0;i<3;i++)if(new Rectangle(22+i*290,88,278,340).Contains(q))next=i;
         if(next!=over){over=next;Animate();}
     }
-    class ActionButton:Button{
+    internal class ActionButton:Button{
         public bool Locked,Header;
         public Color Tint;
         bool hover,pressed;
@@ -202,7 +199,7 @@ partial class Window:AppForm{
             var w=Parent as Window;
             if(w!=null&&w.Visible){w.Track();w.Animate();}
             else if(w==null&&IsHandleCreated&&Visible&&!IsDisposed){
-                if(!SystemInformation.IsMenuAnimationEnabled){Step(1);return;}
+                if(!Preferences.Motion||!SystemInformation.IsMenuAnimationEnabled){Step(1);return;}
                 if(!localPending){localLast=Stopwatch.GetTimestamp();LocalFrame();}
             }
         }
@@ -216,28 +213,29 @@ partial class Window:AppForm{
         }
         internal void PaintFace(Graphics g){
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            using(var back=new SolidBrush(Parent is Window&&!Header?Hex("191F2C"):Parent==null?bg:Parent.BackColor))g.FillRectangle(back,ClientRectangle);
-            int inset=(int)Math.Round(depth*2);
+            using(var back=new SolidBrush(Parent is Window&&(!Header||object.Equals(Tag,"option"))?Hex("191B26"):Parent==null?bg:Parent.BackColor))g.FillRectangle(back,ClientRectangle);
+            int inset=(int)Math.Round(depth*Px(2));
             var rect=new Rectangle(1+inset,1+inset,Width-3-inset*2,Height-3-inset*2);
-            Color fill=Header?Mix(Hex("192231"),Hex("214440"),light):Locked?Hex("28364A"):Mix(Tint,Color.White,.14f*light);
-            using(var path=Round(rect,Header?14:13))
+            Color fill=Header?Mix(Hex("1E2030"),Hex("30364A"),light):Locked?Hex("282C3E"):Mix(Tint,Color.White,.14f*light);
+            using(var path=Round(rect,Px(12)))
             using(var brush=new SolidBrush(Mix(fill,bg,depth*.14f))){
                 g.FillPath(brush,path);
-                if(Header)using(var pen=new Pen(Mix(Hex("344153"),Tint,light)))g.DrawPath(pen,path);
+                if(Header)using(var pen=new Pen(Mix(Hex("373B51"),Tint,light)))g.DrawPath(pen,path);
             }
             int dy=(int)Math.Round(depth);
             var bounds=ClientRectangle;bounds.Y+=dy;
             if(Header&&Tag==null){
-                bounds.X+=13;
-                using(var pen=new Pen(Tint,1.8f)){
+                bounds.X+=Px(13);bounds.Width-=Px(13);
+                using(var pen=new Pen(Tint,1.8f*Zoom)){
                     pen.StartCap=pen.EndCap=LineCap.Round;
                     for(int i=0;i<3;i++){
-                        int y=Height/2-6+i*6+dy;
-                        g.DrawLine(pen,20,y,21,y);g.DrawLine(pen,26,y,36-(i==2?4:0),y);
+                        int y=Height/2-Px(6)+i*Px(6)+dy;
+                        g.DrawLine(pen,Px(16),y,Px(17),y);g.DrawLine(pen,Px(22),y,Px(32-(i==2?4:0)),y);
                     }
                 }
             }
-            TextRenderer.DrawText(g,Text,Font,bounds,Header?Mix(ink,Tint,light):Locked?Tint:bg,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.PreserveGraphicsClipping);
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            TextRenderer.DrawText(g,Text,Font,bounds,!Enabled&&Header?muted:Header?Mix(ink,Tint,light):Locked?Tint:bg,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.PreserveGraphicsClipping);
             if(Focused&&ShowFocusCues)using(var ring=Round(new Rectangle(4,4,Width-9,Height-9),10))
                 using(var edge=new Pen(Header?Tint:bg))g.DrawPath(edge,ring);
         }
@@ -246,9 +244,9 @@ partial class Window:AppForm{
 
 
     public Window(){
-        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);Text="FocusGuard";BackColor=bg;DoubleBuffered=true;
-        ClientSize=new Size(904,493);FormBorderStyle=FormBorderStyle.FixedSingle;
-        StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;
+        Text="FocusGuard";BackColor=bg;DoubleBuffered=true;
+        ClientSize=new Size(904,493);FormBorderStyle=FormBorderStyle.Sizable;
+        StartPosition=FormStartPosition.CenterScreen;MaximizeBox=true;
         for(int i=0;i<3;i++){
             int mode=i;
             var button=new ActionButton{Tint=accent[i],Bounds=new Rectangle(42+i*290,355,238,49),Cursor=Cursors.Hand,Font=new Font(AppForm.Face,15,FontStyle.Bold,GraphicsUnit.Pixel)};
@@ -262,13 +260,13 @@ partial class Window:AppForm{
         library=new ActionButton{Header=true,Tag="library",Tint=accent[0],Text="+  Мои пресеты",Bounds=new Rectangle(22,440,169,42),Cursor=Cursors.Hand,Font=new Font(AppForm.Face,14,FontStyle.Bold,GraphicsUnit.Pixel)};
         library.Click+=(s,e)=>{
             try{using(var f=new Library{Icon=Icon})f.ShowDialog(this);}
-            catch(Exception err){MessageBox.Show(this,err.Message,"FocusGuard");}
+            catch(Exception err){AppForm.Notice(this,err.Message,"FocusGuard");}
             RefreshState();
         };
         Controls.Add(library);
-        edit.Click+=(s,e)=>Blacklist.Edit(this);Controls.Add(edit);SetupTabs();
-        Resize+=(s,e)=>{if(WindowState==FormWindowState.Minimized)Hide();};
-        tick.Interval=1000;tick.Tick+=(s,e)=>{if(statsPage)Invalidate(new Rectangle(22,80,860,405));else {Invalidate(new Rectangle(22,245,860,100));if(Preset.Current!=null)Invalidate(new Rectangle(208,440,666,42));}};
+        edit.Click+=(s,e)=>Blacklist.Edit(this);Controls.Add(edit);SetupOptions();SetupTabs();SetupLayout();
+        Resize+=(s,e)=>{if(WindowState==FormWindowState.Minimized)BeginInvoke((Action)(()=>{if(!IsDisposed && WindowState==FormWindowState.Minimized)Hide();}));};
+        tick.Interval=1000;tick.Tick+=(s,e)=>{if(page==2)return;if(statsPage)Invalidate(ScreenBox(new Rectangle(22,80,860,405)));else {Invalidate(ScreenBox(new Rectangle(22,245,860,100)));if(Preset.Current!=null)Invalidate(ScreenBox(new Rectangle(208,440,666,42)));}};
         VisibleChanged+=(s,e)=>RefreshState();
         FormClosed+=(s,e)=>{tick.Dispose();if(!Modes.Any)Application.ExitThread();};
         RefreshState();
@@ -299,7 +297,7 @@ partial class Window:AppForm{
                     Font=new Font(AppForm.Face,15,FontStyle.Bold,GraphicsUnit.Pixel)};
                 b.Click+=(s,e)=>{Hours=hours;DialogResult=DialogResult.OK;};Controls.Add(b);
             }
-            var cancel=new Button{Text="Отмена",DialogResult=DialogResult.Cancel,Bounds=new Rectangle(180,203,140,38),FlatStyle=FlatStyle.Flat,ForeColor=muted};
+            var cancel=ButtonFor("Отмена",new Rectangle(180,203,140,38),Mint,true);cancel.DialogResult=DialogResult.Cancel;
             cancel.FlatAppearance.BorderSize=0;Controls.Add(cancel);CancelButton=cancel;ActiveControl=cancel;
         }
     }
@@ -309,8 +307,8 @@ partial class Window:AppForm{
             bool cancel=Modes.Pending;
             if(!cancel)using(var ask=new Confirmation(0,Modes.Delay,true){Icon=Icon})
                 if(ask.ShowDialog(this)!=DialogResult.OK)return;
-            try{Modes.RequestStop(cancel);Program.Wake();RefreshState();}
-            catch(Exception err){MessageBox.Show(this,err.Message,"FocusGuard");}
+            try{Modes.RequestStop(cancel);Program.Wake();Popup.Push("Фильтр 18+",cancel?"Запрос отменён":"Отключение через "+Modes.Delay+" ч");RefreshState();}
+            catch(Exception err){AppForm.Notice(this,err.Message,"FocusGuard");}
             return;
         }
         if(i==0&&!Modes.Active(0))using(var picker=new DurationPicker{Icon=Icon}){
@@ -323,7 +321,7 @@ partial class Window:AppForm{
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
             BlockPage.Goals[i]=System.Text.RegularExpressions.Regex.Replace(dialog.Goal.Text.Trim(),@"\p{C}","");
         }
-        try{Modes.Start(i,delay);Program.Wake();}catch(Exception ex){BlockPage.Goals[i]="";MessageBox.Show(this,ex.Message,"FocusGuard");}
+        try{Modes.Start(i,delay);Program.Wake();Popup.Push(Modes.Names[i],"Режим включён");}catch(Exception ex){BlockPage.Goals[i]="";AppForm.Notice(this,ex.Message,"FocusGuard");}
         RefreshState();
     }
     static void LabelAt(Graphics g,string value,int x,int y,int size,Color color,bool bold=false){
@@ -333,23 +331,46 @@ partial class Window:AppForm{
     static void CardSurface(Graphics g,int x,int i,Color c,float hover,bool on){
         var rect=new Rectangle(x,88,278,340);
         using(var path=Round(rect,21)){
-            using(var baseFill=new SolidBrush(Hex("191F2C")))g.FillPath(baseFill,path);
+            using(var baseFill=new SolidBrush(Hex("191B26")))g.FillPath(baseFill,path);
             if(g.ClipBounds.Top<220){
                 var state=g.Save();
                 g.SetClip(path,CombineMode.Intersect);
-                using(var wash=new LinearGradientBrush(new Rectangle(x,87,278,130),Color.FromArgb((on?40:23)+(int)(12*hover),c),Color.FromArgb(0,c),90f))
-                    g.FillRectangle(wash,x,88,278,128);
-                for(int n=0;n<17;n++){
-                    float a=n*5.8f;
-                    using(var line=new Pen(Color.FromArgb(25+(int)(48*Math.Sin(n*Math.PI/17))+(int)(22*hover),c),1f)){
-                        if(i==0)g.DrawBezier(line,x+95+a,76,x+124+a,157,x+177+a,52+a*.9f,x+307,164-a*.54f);
-                        if(i==1)g.DrawEllipse(line,x+120+a*1.35f,45+a*.17f,182-a*.83f,121-a*.53f);
-                        if(i==2)g.DrawBezier(line,x+85+a,74,x+185+a*.65f,229-a,x+220,15+a,x+302,104+a*.62f);
+                g.SetClip(new Rectangle(x,88,279,80),CombineMode.Intersect);
+                using(var wash=new LinearGradientBrush(new Rectangle(x,86,278,96),Mix(bg,c,on?.38f:.24f),Hex("191B26"),90f))
+                    g.FillRectangle(wash,x,88,278,92);
+                for(int n=0;n<21;n++){
+                    float d=n%4==0?2:1;
+                    using(var dot=new SolidBrush(Color.FromArgb(80+n*7,ink)))
+                        g.FillEllipse(dot,x+76+(n*113+i*41)%198,94+(n*n*31+i*11)%42,d,d);
+                }
+                int sun=x+203+i*9;
+                for(int r=36;r>=12;r-=6)
+                    using(var halo=new SolidBrush(Color.FromArgb(r==12?238:17,c)))g.FillEllipse(halo,sun-r,120-r,r*2,r*2);
+                for(int layer=0;layer<3;layer++){
+                    int y=134+layer*11;
+                    using(var ridge=new GraphicsPath()){
+                        ridge.StartFigure();
+                        ridge.AddLine(x-1,182,x-1,y);
+                        if(i==1){
+                            for(int k=0;k<14;k++)ridge.AddLine(x+k*22-1,y+(int)(11*Math.Sin(k*1.7+layer*3)),x+k*22+21,y+(int)(11*Math.Sin((k+1)*1.7+layer*3)));
+                        }else{
+                            ridge.AddBezier(x-1,y,x+103,y-29+layer*17,x+155,y+40-layer*17,x+279,y-10+layer*3);
+                        }
+                        ridge.AddLine(x+279,182,x-1,182);
+                        ridge.CloseFigure();
+                        Color tone=Mix(Hex("191B26"),c,(2-layer)*(.14f+.04f*hover));
+                        using(var b=new SolidBrush(tone)){
+                            g.FillPath(b,ridge);
+                            if(i==0 && layer==2)for(int k=0;k<19;k++){
+                                int t=x+158+k*7,h=6+(k*19)%13+k/2;
+                                g.FillPolygon(b,new[]{new Point(t-6,160),new Point(t,160-h),new Point(t+6,160)});
+                            }
+                        }
                     }
                 }
                 g.Restore(state);
             }
-            using(var border=new Pen(on?c:Mix(Hex("303949"),c,.53f*hover)))g.DrawPath(border,path);
+            using(var border=new Pen(on?c:Mix(Hex("323649"),c,.53f*hover)))g.DrawPath(border,path);
         }
     }
     static string[] line1={"Закрывает сайты для взрослых","Блокирует игры, лаунчеры,","Оставляет рабочие сайты,"};
@@ -357,18 +378,20 @@ partial class Window:AppForm{
     static string[] idle={"Бессрочно","12 часов","1 мин — 24 часа"};
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        if(e.ClipRectangle.Left<300&&e.ClipRectangle.Top<65){
-        using(var pen=new Pen(accent[0],4)){g.DrawArc(pen,28,28,30,30,135,270);g.DrawLine(pen,43,43,61,43);}
-        LabelAt(g,"FocusGuard",70,22,28,ink,true);
+        Transform(g);
+        var clip=Rectangle.Ceiling(g.ClipBounds);
+        if(clip.Left<300&&clip.Top<65){
+        Brand.Draw(g,23,23,41);
+        LabelAt(g,"FocusGuard",72,23,26,ink,true);
         }
         using(var rail=new Pen(accent[0],3)){
             rail.StartCap=rail.EndCap=LineCap.Round;
-            float x=350+130*marker;
+            float x=293+137*marker;
             g.DrawLine(rail,x,65,x+72,65);
         }
-        if(e.ClipRectangle.Bottom<80)return;
-        if(transition!=0&&presetsFrame!=null){PaintMotion(g);return;}
-        PaintContent(g,e.ClipRectangle,statsPage);
+        if(clip.Bottom<80)return;
+        if(transition!=0&&presetsFrame!=null){g.ResetTransform();PaintMotion(g);return;}
+        if(page==2)PaintOptions(g);else PaintContent(g,clip,statsPage);
     }
     void PaintContent(Graphics g,Rectangle clip,bool stats){
         if(stats){PaintStats(g);return;}
@@ -377,7 +400,7 @@ partial class Window:AppForm{
             int x=22+290*i;bool on=Modes.Active(i);Color c=accent[i];
             CardSurface(g,x,i,c,glow[i],on);
             using(var iconBox=Round(new Rectangle(x+19,107,44,44),14))
-            using(var circle=new SolidBrush(Color.FromArgb(28+(int)(25*glow[i]),c)))g.FillPath(circle,iconBox);
+            using(var circle=new SolidBrush(Color.FromArgb(205+(int)(25*glow[i]),bg)))g.FillPath(circle,iconBox);
             using(var p=new Pen(c,2)){
                 p.LineJoin=LineJoin.Round;p.StartCap=p.EndCap=LineCap.Round;
                 if(i==0)g.DrawPolygon(p,new Point[]{new Point(x+41,117),new Point(x+51,121),new Point(x+50,134),new Point(x+41,141),new Point(x+32,134),new Point(x+31,121)});
@@ -390,18 +413,19 @@ partial class Window:AppForm{
                 using(var dot=new SolidBrush(c))g.FillEllipse(dot,x+83,126,6,6);
                 LabelAt(g,i==2?"Активна":"Активен",x+93,120,13,c,true);
             }
-            LabelAt(g,Modes.Names[i],x+17,160,24,ink,true);
+            LabelAt(g,Modes.Names[i],x+17,164,23,ink,true);
+            using(var rule=new Pen(Hex("303344")))g.DrawLine(rule,x+21,254,x+257,254);
             if(i==0&&Modes.Pending){
                 LabelAt(g,"Вы запросили отключение.",x+18,200,15,muted);
                 LabelAt(g,"Фильтр отключится через",x+18,221,15,muted);
             }else if(on&&BlockPage.Goals[i].Length>0){
                 LabelAt(g,"Текущая задача",x+18,200,14,muted);
-                using(var font=new Font(AppForm.Face,15,FontStyle.Bold,GraphicsUnit.Pixel))
-                    TextRenderer.DrawText(g,BlockPage.Goals[i],font,new Rectangle(x+18,221,242,22),ink,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
+                using(var font=new Font(AppForm.Face,15*scale,FontStyle.Bold,GraphicsUnit.Pixel))
+                    TextRenderer.DrawText(g,BlockPage.Goals[i],font,ScreenBox(new Rectangle(x+18,221,242,22)),ink,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
             }else{
             LabelAt(g,line1[i],x+18,200,15,muted);LabelAt(g,line2[i],x+18,221,15,muted);}
-            LabelAt(g,on?Modes.Left(i):idle[i],x+17,259,24,c,true);
-            LabelAt(g,i==0&&Modes.Delay!=0&&!Modes.Pending?"Задержка отключения "+Modes.Delay+" ч":on?"До "+Modes.End[i].ToLocalTime().ToString("dd.MM.yyyy  ·  HH:mm:ss"):i==0?"Задержка отключения 24–72 ч":i==2?"Список сайтов перед стартом":"Фиксированная сессия",x+18,295,14,muted);
+            LabelAt(g,on?Modes.Left(i):idle[i],x+17,264,22,c,true);
+            LabelAt(g,i==0&&Modes.Delay!=0&&!Modes.Pending?"Задержка отключения "+Modes.Delay+" ч":on?"До "+Modes.End[i].ToLocalTime().ToString("dd.MM.yyyy  ·  HH:mm:ss"):i==0?"Задержка отключения 24–72 ч":i==2?"Список сайтов перед стартом":"Фиксированная сессия",x+18,298,14,muted);
             if(on&&(i!=0||Modes.Delay==0||Modes.Pending))using(var p=new Pen(Hex("36435A"),3)){
                 g.DrawLine(p,x+21,328,x+257,328);
                 if(on){p.Color=c;double total=i==0?(Modes.Delay!=0?Modes.Delay*60:20160):i==1?720:Modes.Minutes;
@@ -410,8 +434,8 @@ partial class Window:AppForm{
         }
         g.ResetTransform();
         var note=global::Focus.Error!=""?global::Focus.Error:Preset.Current!=null?Preset.Summary():"Пресеты хранятся на этом компьютере";
-        using(var f=new Font(AppForm.Face,14,FontStyle.Regular,GraphicsUnit.Pixel))
-        TextRenderer.DrawText(g,note,f,new Rectangle(208,440,666,42),muted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
+        using(var f=new Font(AppForm.Face,14*scale,FontStyle.Regular,GraphicsUnit.Pixel))
+        TextRenderer.DrawText(g,note,f,ScreenBox(new Rectangle(208,440,666,42)),muted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
     }
 }
 
@@ -421,9 +445,15 @@ class Program{
     static System.Windows.Forms.Timer expiry;
     public static void Wake(){if(expiry!=null){expiry.Interval=500;expiry.Start();}}
     static Window win;
+    internal static void RestoreWindow(Window form){
+        form.Show();
+        form.WindowState=FormWindowState.Normal;
+        form.BringToFront();
+        form.Activate();
+    }
     static void Show(){
         if(win==null||win.IsDisposed){win=new Window();win.Show();}
-        win.WindowState=FormWindowState.Normal;win.Show();win.Activate();
+        RestoreWindow(win);
     }
 #if TEST
     internal static string Request(int port,string request){
@@ -435,7 +465,9 @@ class Program{
         }
     }
 #endif
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread] static void Main(string[] args){
+        SetProcessDPIAware();
         Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
         #if TEST
         if(args.Length>0 && args[0]=="/verify-focus"){Checks.Run();return;}
@@ -447,27 +479,30 @@ class Program{
             Application.SetCompatibleTextRenderingDefault(false);
             if(Directory.Exists("data"))Directory.SetCurrentDirectory("data");
             RegisterApplicationRestart("/background",0);
+            try{Preferences.Load();}catch(Exception ex){AppForm.Notice(ex.Message);}
             bool bg=args.Length>0&&args[0]=="/background";
-            try{Blacklist.Load();}catch(Exception err){MessageBox.Show(err.Message,"Чёрный список");}
+            try{Blacklist.Load();}catch(Exception err){AppForm.Notice(err.Message,"Чёрный список");}
             bool retry=false;
             Stats.Load();
             Application.ApplicationExit+=(s,e)=>Stats.Update(true);
-            try{Modes.Load();}catch(Exception err){MessageBox.Show(err.Message,"Восстановление FocusGuard");bg=false;retry=true;}
+            try{Modes.Load();}catch(Exception err){AppForm.Notice(err.Message,"Восстановление FocusGuard");bg=false;retry=true;}
             if(bg&&!Modes.Any&&!retry)return;
             expiry=new System.Windows.Forms.Timer{Interval=1000};
             expiry.Tick+=(s,e)=>{
                 try{
                     bool changed=Modes.Expire();
+                    if(changed)Popup.Push("Сессия завершена","Время ограничения истекло.");
+                    if(!retry && Filter.Active && (Modes.StandardWeb || Preset.Web))Filter.RefreshRoute();
                     if(retry){Modes.Apply();retry=false;changed=true;}
                     if(changed){
                         if(!Modes.Any)expiry.Stop();
                         if(win!=null&&!win.IsDisposed)win.RefreshState();
-                        else if(!Modes.Any)Application.ExitThread();
+                        else if(!Modes.Any){if(Preferences.Alerts){var closing=new System.Windows.Forms.Timer{Interval=3700};closing.Tick+=(sender,eventArgs)=>{closing.Dispose();if(!Modes.Any&&(win==null||win.IsDisposed))Application.ExitThread();};closing.Start();}else Application.ExitThread();}
                     }
                     double next=Preset.Current==null?60000:(Preset.End-DateTime.UtcNow).TotalMilliseconds;
                     foreach(var end in Modes.End)if(end!=DateTime.MinValue)next=Math.Min(next,(end-DateTime.UtcNow).TotalMilliseconds);
                     expiry.Interval=(int)Math.Max(100,Math.Min(10000,next));
-                }catch(Exception err){if(!retry)MessageBox.Show(err.Message,"FocusGuard");retry=true;expiry.Interval=30000;}
+                }catch(Exception err){if(!retry)AppForm.Notice(err.Message,"FocusGuard");retry=true;expiry.Interval=30000;}
             };
             if(Modes.Any||retry)expiry.Start();
             using(var dispatch=new Control()){
@@ -475,22 +510,27 @@ class Program{
                 var wait=ThreadPool.RegisterWaitForSingleObject(signal,(o,t)=>{if(!dispatch.IsDisposed)dispatch.BeginInvoke((Action)Show);},null,Timeout.Infinite,false);
                 if(!bg)Show();
                 using(var tray=new NotifyIcon{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Text="FocusGuard",Visible=true})
+                using(var pulse=new System.Windows.Forms.Timer{Interval=1000})
                 using(var menu=new TrayMenu()){
                     tray.ContextMenuStrip=menu;
-                    tray.DoubleClick+=(s,e)=>Show();
+                    tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Show();};
                     menu.Items.Add("Открыть FocusGuard",null,(s,e)=>Show());
                     var site=menu.Items.Add("");
                     var game=menu.Items.Add("");
                     var custom=menu.Items.Add("");custom.Enabled=false;
-                    var reset=menu.Items.Add("");site.Enabled=game.Enabled=reset.Enabled=false;
+                    var reset=menu.Items.Add("");site.Tag=0;game.Tag=1;reset.Tag=2;site.Enabled=game.Enabled=reset.Enabled=false;
                     menu.Items.Add(new ToolStripSeparator());
                     var quit=menu.Items.Add("Выйти",null,(s,e)=>{if(!Modes.Any)Application.ExitThread();});
-                    menu.Opening+=(s,e)=>{
+                    Action refreshMenu=()=>{
                         custom.Visible=Preset.Current!=null;custom.Text=Preset.Summary();
                         site.Text=Modes.Summary(0);
                         game.Text=Modes.Summary(1);reset.Text=Modes.Summary(2);
                         quit.Enabled=!Modes.Any;
                     };
+                    menu.Opening+=(s,e)=>refreshMenu();
+                    menu.Opened+=(s,e)=>{pulse.Enabled=Modes.Any;};
+                    menu.Closed+=(s,e)=>pulse.Stop();
+                    pulse.Tick+=(s,e)=>{refreshMenu();menu.Invalidate();if(!Modes.Any)pulse.Stop();};
                     try{Application.Run();}finally{Stats.Update(true);}
                 }
                 wait.Unregister(null);

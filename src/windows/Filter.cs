@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -17,13 +17,29 @@ static class Filter {
     public const string NetKey=@"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     public const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     public const string WorkUrl="http://127.0.0.1:39173/work.pac";
-    public static string CurrentUrl{get{return (Modes.Active(2)?WorkUrl:Url)+(Preset.Web?(Modes.StandardWeb?"?combined":"?custom"):"");}}
-    static bool Own(string url){return url==Url||url==WorkUrl||url==Url+"?custom"||url==Url+"?combined"||url==WorkUrl+"?combined";}
+    static string BaseUrl{get{return (Modes.Active(2)?WorkUrl:Url)+(Preset.Web?(Modes.StandardWeb?"?combined":"?custom"):"");}}
+    public static string CurrentUrl{
+        get{
+            var url=BaseUrl;
+            return Route()=="DIRECT"?url:url+(url.Contains("?")?"&":"?")+"happ";
+        }
+    }
+    static bool Own(string url){
+        if(url.EndsWith("?happ",StringComparison.Ordinal)||url.EndsWith("&happ",StringComparison.Ordinal))
+            url=url.Substring(0,url.Length-5);
+        return url==Url||url==WorkUrl||url==Url+"?custom"||url==Url+"?combined"||url==WorkUrl+"?combined";}
     public static void ClearRoute(){if(Own(Address()))SetAddress(false);}
     public static void RefreshRoute(){
         string old=Address();
         if(old!=""&&!Own(old))throw new Exception("В Windows уже задан другой сценарий прокси.");
-        if(old!=CurrentUrl)SetAddress(true);
+        if(old!=CurrentUrl || !PacEnabled())SetAddress(true);
+    }
+    static bool PacEnabled(){
+        if(Testing)return true;
+        using(var k=Registry.CurrentUser.OpenSubKey(NetKey+@"\Connections")){
+            var settings=k==null?null:k.GetValue("DefaultConnectionSettings") as byte[];
+            return settings==null || settings.Length<9 || (settings[8]&4)!=0;
+        }
     }
     public static void VerifyFiles(){
         if(!File.Exists("index.txt")||new FileInfo("index.txt").Length<1000000||!File.Exists("filter.pac.in"))
@@ -88,6 +104,9 @@ static class Filter {
     public static bool Blocked(string name){
         if(Preset.Site(name))return true;
         if(Preset.Web&&!Modes.StandardWeb)return false;
+        return StandardSite(name);
+    }
+    internal static bool StandardSite(string name){
         string host=name.TrimEnd('.').ToLowerInvariant();
         while(host.Contains(".")){
             if(Blacklist.Site(host)||Contains(host))return true;
@@ -95,7 +114,13 @@ static class Filter {
         }
         return false;
     }
+#if TEST
+    internal static bool MockHapp;
+#endif
     static string Route(){
+#if TEST
+        if(Testing)return MockHapp?"PROXY 127.0.0.1:10809":"DIRECT";
+#endif
         using(var key=Registry.CurrentUser.OpenSubKey(NetKey)){
             if(Convert.ToInt32(key.GetValue("ProxyEnable",0))==0)return "DIRECT";
             string s=(string)key.GetValue("ProxyServer","");

@@ -38,6 +38,10 @@ static class Modes {
     static string[] Domains(string[] lines){
         return lines.Select(x=>x.Trim()).Where(x=>x!="").Select(Blacklist.Domain).Distinct().ToArray();
     }
+    internal static bool PreviewAllowed(string host){
+        if(Active(2))return Permitted(host);
+        return Domains(File.Exists("work.txt")?File.ReadAllLines("work.txt"):defaults.Split('\n')).Any(x=>host==x||host.EndsWith("."+x,StringComparison.Ordinal));
+    }
     public static bool Permitted(string host){
         foreach(var name in allowed)if(host==name||host.EndsWith("."+name,StringComparison.Ordinal))return true;
         return false;
@@ -58,7 +62,7 @@ static class Modes {
         catch(Exception ex){
             if(ex is IOException||ex is UnauthorizedAccessException)throw;
             File.Move(Preset.FileName,Preset.FileName+"."+DateTime.UtcNow.Ticks+".bad");
-            MessageBox.Show("Не удалось прочитать сохранённый пресет. Файл сохранён отдельно.");
+            AppForm.Notice("Не удалось прочитать сохранённый пресет. Файл сохранён отдельно.");
         }
         for(int i=0;i<3;i++){
             string f=files[i];
@@ -79,7 +83,7 @@ static class Modes {
                 End[i]=end;
             }catch(Exception){
                 File.Move(f,f+"."+DateTime.UtcNow.Ticks+".bad");
-                MessageBox.Show("Не удалось восстановить таймер. Повреждённый файл сохранён отдельно — "+f);
+                AppForm.Notice("Не удалось восстановить таймер. Повреждённый файл сохранён отдельно — "+f);
             }
         }
         Apply();
@@ -126,8 +130,8 @@ static class Modes {
     public static bool Setup(Form owner){
         using(var f=new AppForm{Text="Перезагрузка",Icon=owner.Icon,BackColor=owner.BackColor,ForeColor=Color.White,
             ClientSize=new Size(520,476),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
-            MaximizeBox=false,MinimizeBox=false,Font=new Font(AppForm.Face,10)}){
-            var tint=Color.FromArgb(255,195,126);
+            MaximizeBox=false,MinimizeBox=false,Font=new Font(AppForm.Face,14,FontStyle.Regular,GraphicsUnit.Pixel)}){
+            var tint=AppForm.Peach;
             var duration=new NumericUpDown{BackColor=Color.FromArgb(29,39,55),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle,Minimum=1,Maximum=1440,Value=Minutes,Bounds=new Rectangle(25,24,90,32)};
             foreach(Control part in duration.Controls){
                 if(part is TextBoxBase)continue;
@@ -145,18 +149,18 @@ static class Modes {
             var finish=new Label{Bounds=new Rectangle(128,26,380,32),ForeColor=tint};
             Action update=()=>finish.Text="минут   ·   до "+DateTime.Now.AddMinutes((int)duration.Value).ToString("dd.MM.yyyy HH:mm");
             duration.ValueChanged+=(s,e)=>update();update();
-            var info=new Label{Bounds=new Rectangle(22,72,475,93),Text="Оставь только нужные домены, по одному в строке. Их поддомены тоже будут доступны. Остальные сайты через прокси Windows будут заблокированы. Для входа в аккаунт могут понадобиться дополнительные адреса."};
+            var info=new Label{Bounds=new Rectangle(22,72,475,93),Text="Какие сайты оставить доступными? Введи по одному домену в строке. Поддомены откроются автоматически. Если для входа нужен другой сайт, добавь и его."};
             var box=new TextBox{BorderStyle=BorderStyle.FixedSingle,Multiline=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.FromArgb(29,39,55),ForeColor=Color.White,
                 Bounds=new Rectangle(25,166,470,218),Lines=File.Exists("work.txt")?File.ReadAllLines("work.txt"):defaults.Split('\n')};
-            var ok=new Button{Bounds=new Rectangle(25,405,470,44),FlatStyle=FlatStyle.Flat,Text="Далее",ForeColor=Color.Black,BackColor=tint};
+            var ok=AppForm.ButtonFor("Далее",new Rectangle(25,405,470,44),tint);
             ok.Click+=(s,e)=>{
                 try{
                     var a=Domains(box.Lines);
                     if(a.Length==0)throw new Exception("Добавь хотя бы один рабочий сайт.");
                     Save("work.txt",string.Join("\n",a));allowed=a;Minutes=(int)duration.Value;f.DialogResult=DialogResult.OK;
-                }catch(Exception ex){MessageBox.Show(f,ex.Message);}
+                }catch(Exception ex){AppForm.Notice(f,ex.Message);}
             };
-            f.Controls.AddRange(new Control[]{duration,finish,info,box,ok});
+            f.FieldBox(duration,new Rectangle(25,18,94,40));f.FieldBox(box,new Rectangle(25,166,470,218));f.Controls.AddRange(new Control[]{finish,info,ok});
             return f.ShowDialog(owner)==DialogResult.OK;
         }
     }

@@ -93,34 +93,40 @@ static class Stats {
 partial class Window {
     bool statsPage;
     readonly ToolTip hint=new ToolTip{InitialDelay=150,ReshowDelay=50,AutoPopDelay=12000};
-    readonly Button[] tabs=new Button[2];
+    readonly Button[] tabs=new Button[3];
+    int page;
     DateTime firstDay;
     SortedDictionary<DateTime,long[]> rows;
     string[] titles={"Время в фокусе","Дни с фильтром 18+","Завершённые сессии","Заблокировано запусков","Заблокировано запросов","Лучшая серия в фокусе"};
     string[] tips={"Время работы фокуса и «Перезагрузки» без пересечений.","Календарные дни с фильтром 18+ или «Перезагрузкой».","Каждый закончившийся таймер считается один раз.","Число завершённых процессов, включая открытые до запуска режима.","Одна страница может вызвать несколько заблокированных запросов.","Дни подряд, когда работал фокус или «Перезагрузка»."};
     void SetupTabs(){
-        for(int i=0;i<2;i++){
+        for(int i=0;i<3;i++){
             int id=i;
-            var tab=new Button{Bounds=new Rectangle(322+i*130,24,128,40),Text=i==0?"Пресеты":"Статистика",
+            var tab=new Button{Bounds=new Rectangle(263+i*137,24,133,40),Text=i==0?"Пресеты":i==1?"Статистика":"Настройки",
                 Font=new Font(AppForm.Face,14,FontStyle.Bold,GraphicsUnit.Pixel),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};
             tab.FlatAppearance.BorderSize=0;tab.FlatAppearance.MouseOverBackColor=bg;tab.FlatAppearance.MouseDownBackColor=bg;
-            tab.Click+=(s,e)=>SelectPage(id==1);Controls.Add(tab);tabs[i]=tab;
+            tab.Click+=(s,e)=>Navigate(id);Controls.Add(tab);tabs[i]=tab;
         }
-        MouseMove+=(s,e)=>InspectDay(e.Location);
+        MouseMove+=(s,e)=>InspectDay(LocalPoint(e.Location));
         MouseLeave+=(s,e)=>SetTip("");
+        hint.OwnerDraw=true;
+        hint.Popup+=(s,e)=>{var sz=TextRenderer.MeasureText(tip,Font);e.ToolTipSize=new Size(sz.Width+24,sz.Height+16);};
+        hint.Draw+=(s,e)=>{e.Graphics.Clear(Hex("282C3E"));TextRenderer.DrawText(e.Graphics,e.ToolTipText,Font,e.Bounds,ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);};
         Disposed+=(s,e)=>hint.Dispose();
         SelectPage(false);
     }
-    internal void SelectPage(bool stats){
-        bool changed=statsPage!=stats;
-        statsPage=stats;over=-1;
-        if(!Visible)ShowActions(!stats);
-        for(int i=0;i<2;i++){
-            bool active=(i==1)==stats;
-            tabs[i].ForeColor=active?accent[0]:muted;
+    internal void SelectPage(bool stats){Navigate(stats?1:0);}
+    internal void Navigate(int id){
+        int old=page;
+        if(transition!=0)FinishPage();
+        page=id;statsPage=id==1;over=-1;
+        for(int i=0;i<3;i++){
+            tabs[i].ForeColor=i==page?accent[0]:muted;
             tabs[i].BackColor=bg;
         }
-        SetTip("");if(changed&&Visible)EnterPage();else if(!Visible)FinishPage();Invalidate();
+        SetTip("");
+        if(old!=id&&Visible)EnterPage(old);else FinishPage();
+        Invalidate();
     }
     string tip="";
     void SetTip(string text){if(tip!=text){tip=text;hint.SetToolTip(this,text);}}
@@ -150,8 +156,8 @@ partial class Window {
         for(int i=0;i<6;i++){
             var rect=Tile(i);
             using(var path=Round(rect,16))
-            using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(rect,Mix(Hex("191F2C"),accent[i%3],.09f),Hex("191F2C"),10f))
-            using(var edge=new Pen(Hex("303949"))){g.FillPath(b,path);g.DrawPath(edge,path);}
+            using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(rect,Mix(Hex("191B26"),accent[i%3],.09f),Hex("191B26"),10f))
+            using(var edge=new Pen(Hex("323649"))){g.FillPath(b,path);g.DrawPath(edge,path);}
             LabelAt(g,titles[i],rect.X+15,rect.Y+9,14,muted);
             LabelAt(g,values[i],rect.X+14,rect.Y+31,24,accent[i%3],true);
         }
@@ -159,7 +165,7 @@ partial class Window {
         LabelAt(g,"Наведи курсор на день для подробностей",554,269,14,muted);
         DateTime today=DateTime.Today;
         firstDay=today.AddDays(-364-((int)today.DayOfWeek+6)%7);
-        var colors=new[]{"253044","224D49","287568","46AC90","7DE6C6"}.Select(Hex).ToArray();
+        var colors=new[]{"292D40","224D49","287568","46AC90","7BE7D3"}.Select(Hex).ToArray();
         var ru=CultureInfo.GetCultureInfo("ru-RU");
         for(int col=0;col<53;col++){
             var monday=firstDay.AddDays(7*col);
