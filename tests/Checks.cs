@@ -25,6 +25,9 @@ class Checks{
             Application.EnableVisualStyles();
             Window.PersonalNote.Store("Вспомни, зачем ты начал. Дай себе десять минут, выйди на улицу и только потом решай.");
             Assert(Window.PersonalNote.ReadNote().StartsWith("Вспомни"),"local note");
+            var sequence=Enumerable.Range(0,120).Select(i=>Window.Confirmation.NextReminder()).ToArray();
+            for(int i=0;i<120;i+=12)Assert(sequence.Skip(i).Take(12).Distinct().Count()==12,"quote cycle");
+            Assert(!sequence.Skip(1).Where((q,i)=>q==sequence[i]).Any(),"consecutive repeat");
             using(var note=new Window.PersonalNote())Snapshot(note,"note");
             using(var owner=new Window()){
                 AppForm.PreviewName="black";Blacklist.Edit(owner);
@@ -143,7 +146,11 @@ class Checks{
                 if(h==24){
                     using(var form=new Window())Snapshot(form,"pending");
                     using(var form=new Window.DurationPicker())Snapshot(form,"duration");
-                    using(var form=new Window.Confirmation(0,h,true))Snapshot(form,"request");
+                    using(var form=new Window.Confirmation(0,h,true)){
+                        Snapshot(form,"request");
+                        Assert(form.Controls.OfType<Label>().Any(c=>c.Text.StartsWith("«")),"quote with note");
+                        Assert(form.Controls.OfType<Panel>().SelectMany(c=>c.Controls.OfType<TextBox>()).Any(t=>t.Text==Window.PersonalNote.ReadNote()),"personal note shown");
+                    }
                     using(var form=new Window.Confirmation(0,h))Snapshot(form,"indefinite");
                 }
                 Modes.RequestStop(true);Modes.End[0]=DateTime.MinValue;Modes.Load();
@@ -194,6 +201,10 @@ class Checks{
             Preferences.Minutes=90;Preferences.Save();Preferences.Minutes=25;Preferences.Load();
             Assert(Preferences.Minutes==90,"saved preferences");Preferences.Minutes=45;File.Delete("mock-options.txt");
             Window.PersonalNote.Store("");Assert(!File.Exists("mock-note.txt"),"note removal");
+            using(var f=new Window.Confirmation(0,24,true)){
+                Snapshot(f,"request-empty");
+                Assert(f.Controls.OfType<Label>().Any(c=>c.Text.StartsWith("«")),"quote without note");
+            }
             File.Delete("mock-presets.xml");
 
             Preset.Start(custom);

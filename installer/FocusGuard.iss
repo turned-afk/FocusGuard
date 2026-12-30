@@ -1,4 +1,4 @@
-﻿#define Version "1.4.0"
+﻿#define Version "1.4.1"
 [Setup]
 AppId=FocusGuard.Windows
 AppName=FocusGuard
