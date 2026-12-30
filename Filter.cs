@@ -1,0 +1,187 @@
+﻿using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows.Forms;
+using System.Drawing;
+
+static class Filter {
+    public const string Url="http://127.0.0.1:39173/guard.pac";
+    public const string NetKey=@"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+    public const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+    public static string State="deadline.utc";
+    public static bool Testing;
+    static string testUrl="";
+    static void SetAddress(bool enabled){
+        if(Testing){testUrl=enabled?Url:"";return;}
+        using(var key=Registry.CurrentUser.OpenSubKey(NetKey,true)){
+            if(enabled)key.SetValue("AutoConfigURL",Url);
+            else if(Address()==Url)key.DeleteValue("AutoConfigURL",false);
+        }
+        Notify();
+    }
+    public static void SetLogin(bool enabled){
+        if(!enabled && Focus.Running)return;
+        if(Testing)return;
+        using(var run=Registry.CurrentUser.CreateSubKey(RunKey)){
+            if(enabled)run.SetValue("FocusGuard","\""+Application.ExecutablePath+"\" /background");
+            else run.DeleteValue("FocusGuard",false);
+        }
+    }
+    static byte[] data;
+    static byte[] index { get {return data ?? (data=File.ReadAllBytes("index.txt"));} }
+    static readonly TcpListener pac=new TcpListener(IPAddress.Loopback,39173);
+    static readonly TcpListener guard=new TcpListener(IPAddress.Loopback,39174);
+    static readonly SemaphoreSlim slots=new SemaphoreSlim(48);
+    [DllImport("wininet.dll")] static extern bool InternetSetOption(IntPtr h,int option,IntPtr data,int length);
+    public static bool Active {get;private set;}
+    public static bool CanStop(DateTime now, DateTime end){return now>=end;}
+    public static DateTime Deadline(){
+        return new DateTime(long.Parse(File.ReadAllText(State)),DateTimeKind.Utc);
+    }
+    static bool Contains(string key){
+        int lo=0,hi=index.Length;
+        while(lo<hi){
+            int pos=(lo+hi)/2;
+            while(pos>lo && index[pos-1]!=10)pos--;
+            int end=pos;
+            while(index[end]!=10)end++;
+            int cmp=string.CompareOrdinal(Encoding.ASCII.GetString(index,pos,end-pos),key);
+            if(cmp==0)return true;
+            if(cmp<0)lo=end+1;else hi=pos;
+        }
+        return false;
+    }
+    public static bool Blocked(string name){
+        string host=name.TrimEnd('.').ToLowerInvariant();
+        while(host.Contains(".")){
+            if(Blacklist.Site(host)||Contains(host))return true;
+            host=host.Substring(host.IndexOf('.')+1);
+        }
+        return false;
+    }
+    static string Route(){
+        using(var key=Registry.CurrentUser.OpenSubKey(NetKey)){
+            if(Convert.ToInt32(key.GetValue("ProxyEnable",0))==0)return "DIRECT";
+            string s=(string)key.GetValue("ProxyServer","");
+            if(s!="127.0.0.1:10809")throw new Exception("Прокси изменился. Проверьте настройки Happ.");
+            return "PROXY "+s;
+        }
+    }
+    static async Task Reply(NetworkStream stream,string status,string mime,byte[] body){
+        byte[] head=Encoding.ASCII.GetBytes("HTTP/1.1 "+status+"\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: "+mime+"\r\nContent-Length: "+body.Length+"\r\n\r\n");
+        await stream.WriteAsync(head,0,head.Length);
+        await stream.WriteAsync(body,0,body.Length);
+    }
+    static async Task Handle(TcpClient client,bool script){
+        using(client)
+        using(var timeout=new System.Threading.Timer(x=>client.Close(),null,10000,Timeout.Infinite)){
+            var io=client.GetStream();
+            byte[] buf=new byte[16384];
+            int len=0;
+            string header="";
+            while(len<buf.Length){
+                int got=await io.ReadAsync(buf,len,buf.Length-len);
+                if(got==0)return;
+                len+=got;
+                header=Encoding.ASCII.GetString(buf,0,len);
+                if(header.Contains("\r\n\r\n"))break;
+            }
+            if(!header.Contains("\r\n\r\n"))return;
+            string[] first=header.Split('\n')[0].Trim().Split(' ');
+            if(first.Length!=3)return;
+            if(script){
+                if(first[0]!="GET"||first[1]!="/guard.pac")return;
+                var data=Blacklist.Pac(File.ReadAllText("filter.pac.in")).Replace("\"ROUTE\"","\""+Route()+"\"");
+                await Reply(io,"200 OK","application/x-ns-proxy-autoconfig",Encoding.ASCII.GetBytes(data));
+                return;
+            }
+            bool tunnel=first[0]=="CONNECT";
+            Uri url;
+            if(!Uri.TryCreate(tunnel?"https://"+first[1]:first[1],UriKind.Absolute,out url)||url.UserInfo.Length!=0)return;
+            string host=url.IdnHost.ToLowerInvariant();
+            if(Blocked(host)){
+                await Reply(io,"403 Forbidden","text/plain",Encoding.ASCII.GetBytes("FocusGuard"));
+                return;
+            }
+            // Only confirmed false positives may be relayed via the local Happ HTTP proxy.
+            if(Route()=="DIRECT"||!tunnel||url.Port!=443||first[1]!=host+":443"||Uri.CheckHostName(host)!=UriHostNameType.Dns){
+                await Reply(io,"403 Forbidden","text/plain",Encoding.ASCII.GetBytes("FocusGuard: check domain"));
+                return;
+            }
+            using(var upstream=new TcpClient()){
+                await upstream.ConnectAsync(IPAddress.Loopback,10809);
+                var remote=upstream.GetStream();
+                byte[] request=Encoding.ASCII.GetBytes("CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\n\r\n");
+                await remote.WriteAsync(request,0,request.Length);
+                timeout.Change(Timeout.Infinite,Timeout.Infinite);
+                await Task.WhenAny(io.CopyToAsync(remote),remote.CopyToAsync(io));
+            }
+        }
+    }
+    static async void Serve(TcpClient client,bool script){
+        try{await Handle(client,script);}
+        catch(Exception){client.Close();}
+        finally{slots.Release();}
+    }
+    static async Task Listen(TcpListener server,bool script){
+        while(Active){
+            TcpClient c;
+            try{c=await server.AcceptTcpClientAsync();}catch(ObjectDisposedException){return;}catch(SocketException){return;}
+            if(slots.Wait(0))Serve(c,script);else c.Close();
+        }
+    }
+    public static void StartServers(){
+        if(index.Length<1000000||index[index.Length-1]!=10||!Blocked("probe.focusguard.invalid"))throw new Exception("Проверьте файл index.txt");
+        Route();
+        if(!File.Exists("filter.pac.in"))throw new Exception("Нет файла filter.pac.in");
+        pac.ExclusiveAddressUse=guard.ExclusiveAddressUse=true;
+        try{pac.Start();guard.Start();}catch{pac.Stop();guard.Stop();throw;}
+        Active=true;
+        Task.Run(()=>Listen(pac,true));
+        Task.Run(()=>Listen(guard,false));
+    }
+    public static void StopServers(){Active=false;pac.Stop();guard.Stop();}
+    public static string Address(){
+        if(Testing)return testUrl;
+        using(var k=Registry.CurrentUser.OpenSubKey(NetKey))return (string)k.GetValue("AutoConfigURL","");
+    }
+    static void Notify(){
+        InternetSetOption(IntPtr.Zero,39,IntPtr.Zero,0);
+        InternetSetOption(IntPtr.Zero,37,IntPtr.Zero,0);
+    }
+    public static void Enable(){
+        if(Address()!=""&&Address()!=Url)throw new Exception("В Windows уже задан другой файл автоконфигурации прокси.");
+        bool fresh=!File.Exists(State);
+        StartServers();
+        try{
+            if(fresh){File.WriteAllText(State+".new",DateTime.UtcNow.AddDays(14).Ticks.ToString());File.Move(State+".new",State);}
+            SetLogin(true);
+            SetAddress(true);
+        }catch{
+            if(fresh){
+                SetAddress(false);
+                SetLogin(false);
+                File.Delete(State);
+            }
+            StopServers();throw;
+        }
+    }
+    public static void Disable(){
+        if(!CanStop(DateTime.UtcNow,Deadline()))throw new Exception("Срок ещё идёт.");
+        SetAddress(false);
+        SetLogin(false);
+        File.Delete(State);
+        StopServers();
+    }
+}
+
+
+

@@ -1,0 +1,10 @@
+*
+!*.cs
+!FocusGuard.ico
+!compile.cjs
+!build.ps1
+!test.ps1
+!preview.png
+!LICENSE-HaGeZi.txt
+!README.md
+!.gitignore
