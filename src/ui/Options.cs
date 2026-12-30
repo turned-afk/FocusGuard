@@ -49,7 +49,8 @@ partial class Window {
             Option(n+" мин",492+91*(preferences.Count-4),200,83,()=>{Preferences.Minutes=minutes;Preferences.Save();});
         }
         Option("Проверить правила",492,341,359,()=>{using(var f=new Preview(null,false))f.ShowDialog(this);});
-        Option("Показать уведомление",492,421,359,()=>Popup.Push("FocusGuard","Так выглядит уведомление о сессии.",true));
+        Option("Записка себе",492,421,169,()=>{using(var f=new PersonalNote())if(f.ShowDialog(this)==DialogResult.OK)Popup.Push("Фильтр 18+","Записка обновлена");});
+        Option("Тест уведомления",667,421,184,()=>Popup.Push("FocusGuard","Так выглядит уведомление о сессии.",true));
         UpdateOptions();
     }
     void UpdateOptions(){
@@ -79,7 +80,7 @@ partial class Window {
         LabelAt(g,"Начальная длительность в минутах",490,169,14,muted);
         LabelAt(g,"Предпросмотр блокировки",490,285,17,ink,true);
         LabelAt(g,"Проверка сайта или EXE без запуска режима",490,311,14,muted);
-        LabelAt(g,"Уведомления",490,390,16,ink,true);
+        LabelAt(g,"Личное напоминание и уведомления",490,390,16,ink,true);
     }
     readonly Dictionary<Control,Rectangle> originalBounds=new Dictionary<Control,Rectangle>();
     readonly Dictionary<Control,Font> originalFonts=new Dictionary<Control,Font>();
@@ -166,6 +167,36 @@ class Popup:AppForm {
     }
 }
 partial class Window {
+    internal class PersonalNote:AppForm {
+        static string NoteFile {get{return Filter.Testing?"mock-note.txt":"note.txt";}}
+        internal static string ReadNote(){
+            try{return File.Exists(NoteFile)?File.ReadAllText(NoteFile).Trim():"";}
+            catch(IOException){return "";}
+            catch(UnauthorizedAccessException){return "";}
+        }
+        internal static void Store(string value){
+            value=value.Trim();
+            if(value.Length>400)throw new Exception("Сократи записку до 400 символов.");
+            if(value.Length==0)File.Delete(NoteFile);else Modes.Save(NoteFile,value);
+        }
+        internal PersonalNote(){
+            Text="FocusGuard   /   Записка себе";
+            ClientSize=new Size(540,373);StartPosition=FormStartPosition.CenterParent;
+            FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
+            Controls.Add(new Label{Text="Записка себе",Bounds=new Rectangle(22,16,480,38),Font=new Font(Face,23,FontStyle.Bold,GraphicsUnit.Pixel)});
+            Controls.Add(new Label{Text="Что ты хочешь напомнить себе в момент, когда захочется отключить фильтр 18+?",ForeColor=muted,Bounds=new Rectangle(24,60,492,52)});
+            var input=new TextBox{Multiline=true,MaxLength=400,ScrollBars=ScrollBars.Vertical,Text=ReadNote(),AcceptsReturn=true};
+            FieldBox(input,new Rectangle(24,115,492,133));
+            var count=new Label{Bounds=new Rectangle(415,257,100,26),TextAlign=ContentAlignment.TopRight,ForeColor=muted};
+            input.TextChanged+=(s,e)=>count.Text=input.TextLength+" / 400";count.Text=input.TextLength+" / 400";Controls.Add(count);
+            Controls.Add(new Label{Text="Хранится только на этом компьютере. Чтобы удалить записку, сохрани пустое поле.",Bounds=new Rectangle(24,256,375,49),ForeColor=muted});
+            var cancel=ButtonFor("Отмена",new Rectangle(24,308,135,42),Mint,true);
+            cancel.DialogResult=DialogResult.Cancel;Controls.Add(cancel);CancelButton=cancel;
+            var save=ButtonFor("Сохранить",new Rectangle(339,308,177,42),Mint);
+            save.Click+=(s,e)=>{try{Store(input.Text);DialogResult=DialogResult.OK;}catch(Exception ex){Notice(this,ex.Message);}};
+            Controls.Add(save);ActiveControl=input;
+        }
+    }
     internal class Preview:AppForm {
         readonly Preset draft;
         readonly Label result=new Label(),detail=new Label();

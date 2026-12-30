@@ -59,8 +59,13 @@ partial class Window {
 
             if(request){
                 foreach(Control c in Controls)if(c.Top>=215&&c.Top<305)c.Visible=false;
-                cancel.Top=go.Top=265;ClientSize=new Size(510,342);
-                foreach(Control c in Controls)if(c.Top==305)c.Top=212;
+                foreach(Control c in Controls)if(c.Top==305)c.Visible=false;
+                string note=PersonalNote.ReadNote();
+                Caption(note.Length==0?"Минутка на размышление":"Твоя записка",208,28,16,Mint,true);
+                var reminder=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,TabStop=false,
+                    Text=note.Length==0?"Вспомни, зачем ты включил фильтр. Дай себе десять минут и реши, хочешь ли ты по-прежнему его отключить.":note};
+                FieldBox(reminder,new Rectangle(30,241,450,120));
+                cancel.Text="Оставить фильтр";cancel.Top=go.Top=383;ClientSize=new Size(510,457);
             }
             Controls.Add(cancel);Controls.Add(go);CancelButton=cancel;ActiveControl=cancel;
         }
@@ -93,7 +98,20 @@ static class BlockPage {
         var end=(Modes.End[i].Ticks-621355968000000000L)/10000;
         return "{\"mode\":"+i+",\"end\":"+end+"}";
     }
+    static readonly string[] Quotes={
+        "Иногда самый важный шаг — закрыть одну вкладку.",
+        "Дай себе минуту. Желание может подождать, пока ты решаешь, что делать дальше.",
+        "Вспомни, ради чего ты освободил это время. Начни с пяти минут.",
+        "Можно отвлечься и вернуться. Эти два решения не зависят друг от друга.",
+        "Один спокойный вдох. Один маленький шаг к тому, что ты выбрал.",
+        "У тебя есть время передумать. Закрой вкладку и немного пройдись."
+    };
+    static int sequence=Environment.TickCount;
     public static byte[] Html(string host){
-        return Encoding.UTF8.GetBytes(template.Value.Replace("show(STATE);","show("+Decision(host)+");"));
+        int i=(System.Threading.Interlocked.Increment(ref sequence)&int.MaxValue)%Quotes.Length;
+        var page=template.Value.Replace("const STATE=null;","const STATE="+Decision(host)+";");
+        int start=page.IndexOf("<blockquote>",StringComparison.Ordinal)+"<blockquote>".Length;
+        int stop=page.IndexOf("</blockquote>",start,StringComparison.Ordinal);
+        return Encoding.UTF8.GetBytes(page.Substring(0,start)+"«"+System.Net.WebUtility.HtmlEncode(Quotes[i])+"»"+page.Substring(stop));
     }
     }

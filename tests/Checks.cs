@@ -23,6 +23,9 @@ class Checks{
             foreach(string x in new[]{@"C:\Soft\Steam\steamapps\common\ShareX\ShareX\ShareX.exe","ShareX_Launcher.exe","explorer.exe","Telegram.exe","chrome.exe"})
                 Assert(!Focus.Match(x),x);
             Application.EnableVisualStyles();
+            Window.PersonalNote.Store("Вспомни, зачем ты начал. Дай себе десять минут, выйди на улицу и только потом решай.");
+            Assert(Window.PersonalNote.ReadNote().StartsWith("Вспомни"),"local note");
+            using(var note=new Window.PersonalNote())Snapshot(note,"note");
             using(var owner=new Window()){
                 AppForm.PreviewName="black";Blacklist.Edit(owner);
                 AppForm.PreviewName="error";AppForm.Notice(owner,"Добавь сайт или приложение.");
@@ -91,6 +94,9 @@ class Checks{
                 Assert(m.Items[1].Bounds.Right<=m.Width,"tray width");
             }
             Assert(AppForm.Face.Name=="Manrope","font");string reply=Program.Request(Filter.GuardPort,"GET http://test.invalid/");
+            var html=System.Text.Encoding.UTF8.GetString(BlockPage.Html("test.invalid"));
+            Assert(html.Contains("<blockquote>")&&!html.Contains("const STATE=null;")&&!html.Contains("зачем ты начал")&&!reply.Contains("зачем ты начал")&&!reply.Contains(html),"rotating quotes and private note");
+            File.WriteAllText("blocked-demo.html",html);
             Assert(reply.Contains("Доступ ограничен")&&!reply.Contains("экзамену")&&reply.Contains("sandbox allow-scripts"),"HTTP page");
             using(var dlg=new Window.Confirmation(2)){
                 dlg.ShowInTaskbar=false;dlg.StartPosition=FormStartPosition.Manual;dlg.Location=new Point(-3000,-3000);
@@ -187,6 +193,7 @@ class Checks{
             }
             Preferences.Minutes=90;Preferences.Save();Preferences.Minutes=25;Preferences.Load();
             Assert(Preferences.Minutes==90,"saved preferences");Preferences.Minutes=45;File.Delete("mock-options.txt");
+            Window.PersonalNote.Store("");Assert(!File.Exists("mock-note.txt"),"note removal");
             File.Delete("mock-presets.xml");
 
             Preset.Start(custom);

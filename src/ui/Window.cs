@@ -473,6 +473,7 @@ class Program{
         if(args.Length>0 && args[0]=="/verify-focus"){Checks.Run();return;}
         #endif
         bool first;
+        using(var installed=File.Exists("installed.ini")?new Mutex(false,@"Local\FocusGuard.Installed"):null)
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FocusGuard.Show",out first)){
             if(!first){signal.Set();return;}
             Application.EnableVisualStyles();

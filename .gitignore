@@ -19,3 +19,7 @@
 !/tests/*.cs
 !/tools/
 !/tools/*.cjs
+
+!/installer/
+!/installer/*.iss
+!/tests/*.cjs
