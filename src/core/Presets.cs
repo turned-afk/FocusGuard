@@ -8,9 +8,10 @@ using System.Xml.Serialization;
 
 public class Preset {
     public string Name;
-    public int Minutes;
+    public int Minutes,Symbol,Tint;
     public string[] Sites,Apps;
     public void Validate(){
+        if(Symbol<0||Symbol>3)Symbol=0;if(Tint<0||Tint>2)Tint=0;
         Name=(Name??"").Trim();
         if(Name.Length==0||Name.Length>32||Name.Any(char.IsControl))throw new Exception("Введи название до 32 символов.");
         if(Minutes<1||Minutes>10080)throw new Exception("Укажи от 1 до 10 080 минут.");
@@ -70,7 +71,80 @@ public class Preset {
 partial class Window {
     internal class Library:AppForm {
         readonly ListBox list=new ListBox();
-        readonly TextBox name=new TextBox(),minutes=new TextBox(),sites=new TextBox();
+        readonly TextBox name=new TextBox(),minutes=new TextBox(),entry=new TextBox();
+        readonly ListBox domains=new ListBox();
+        readonly Dictionary<string,Icon> icons=new Dictionary<string,Icon>(StringComparer.OrdinalIgnoreCase);
+        int tint,symbol;
+        ActionButton badge,palette;
+        readonly string[] symbols={"◆","●","★","▲"};
+        void Colors(){
+            badge.Text=symbols[symbol];palette.Text=new[]{"Мята","Сирень","Персик"}[tint];
+            badge.Tint=palette.Tint=accent[tint];badge.Invalidate();palette.Invalidate();domains.Invalidate();
+        }
+        void AddSite(){
+            if(entry.Text.Trim()=="")return;
+            var addresses=entry.Text.Split(new[]{' ',',',';','\t','\r','\n'},StringSplitOptions.RemoveEmptyEntries).Select(Blacklist.Domain).ToArray();
+            foreach(var d in addresses)if(!domains.Items.Contains(d))domains.Items.Add(d);
+            entry.Clear();Changed();
+        }
+        void AddApps(IEnumerable<string> paths){
+            foreach(var fileName in paths){
+                var path=Blacklist.AppPath(fileName);
+                if(!apps.Items.Cast<string>().Contains(path,StringComparer.OrdinalIgnoreCase)){apps.Items.Add(path);Changed();}
+            }
+        }
+        void Search(){
+            var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var root in new[]{Microsoft.Win32.Registry.CurrentUser,Microsoft.Win32.Registry.LocalMachine})
+            using(var key=root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths")){
+                if(key==null)continue;
+                foreach(var sub in key.GetSubKeyNames())try{
+                    using(var k=key.OpenSubKey(sub)){
+                        string path=Blacklist.AppPath(Convert.ToString(k.GetValue("")).Trim('"'));
+                        if(File.Exists(path))paths.Add(path);
+                    }
+                }catch(Exception){}
+            }
+            foreach(var process in System.Diagnostics.Process.GetProcesses()){
+                using(process)try{if(process.MainWindowHandle!=IntPtr.Zero)paths.Add(Blacklist.AppPath(process.MainModule.FileName));}catch(Exception){}
+            }
+            using(var f=new AppForm{Text="Приложения",BackColor=bg,ForeColor=ink,ClientSize=new Size(604,433),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
+                f.Controls.Add(new Label{Text="Поиск по зарегистрированным и открытым программам",Bounds=new Rectangle(21,18,560,26)});
+                var query=new TextBox();f.FieldBox(query,new Rectangle(22,51,560,43));
+                var found=new ListBox{Bounds=new Rectangle(22,108,560,240),BackColor=panel,ForeColor=ink,BorderStyle=BorderStyle.None,HorizontalScrollbar=true};
+                f.Controls.Add(found);
+                var ok=ButtonFor("Добавить",new Rectangle(402,369,180,43),Mint);f.Controls.Add(ok);f.AcceptButton=ok;
+                ok.Click+=(s,e)=>{if(found.SelectedItem!=null)f.DialogResult=DialogResult.OK;};
+                found.DoubleClick+=(s,e)=>ok.PerformClick();
+                Action filter=delegate{
+                    found.Items.Clear();
+                    found.Items.AddRange(paths.Where(x=>x.IndexOf(query.Text,StringComparison.OrdinalIgnoreCase)>=0).OrderBy(x=>Path.GetFileName(x)).ToArray());
+                    ok.Enabled=found.Items.Count>0;if(ok.Enabled)found.SelectedIndex=0;
+                };
+                query.TextChanged+=(s,e)=>filter();filter();f.ActiveControl=query;
+                if(f.ShowDialog(this)==DialogResult.OK)AddApps(new[]{found.SelectedItem.ToString()});
+            }
+        }
+        void RemoveHandler(ListBox box){
+            Action<int> remove=i=>{if(i>=0&&i<box.Items.Count){box.Items.RemoveAt(i);Changed();}};
+            box.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left&&e.X>=box.ClientSize.Width-Px(28))remove(box.IndexFromPoint(e.Location));};
+            box.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Delete)remove(box.SelectedIndex);};
+        }
+        void Row(Graphics g,Rectangle bounds,string text,bool application){
+            int x=Px(4),y=bounds.Top+(bounds.Height-Px(24))/2;
+            Icon icon=null;
+            if(application&&!icons.TryGetValue(text,out icon)){
+                try{if(new DriveInfo(Path.GetPathRoot(text)).DriveType==DriveType.Fixed&&File.Exists(text))icon=Icon.ExtractAssociatedIcon(text);}catch(Exception){}
+                icons[text]=icon;
+            }
+            if(icon!=null)g.DrawIcon(icon,new Rectangle(x,y,Px(24),Px(24)));
+            else{
+                using(var brush=new SolidBrush(Mix(panel,accent[tint],.15f)))g.FillEllipse(brush,x,y,Px(24),Px(24));
+                TextRenderer.DrawText(g,application?"A":text.Substring(0,1).ToUpperInvariant(),Font,new Rectangle(x,y,Px(24),Px(24)),accent[tint],TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+            }
+            int cx=bounds.Right-Px(13),cy=bounds.Top+bounds.Height/2,d=Px(4);
+            using(var pen=new Pen(muted,1.5f)){g.DrawLine(pen,cx-d,cy-d,cx+d,cy+d);g.DrawLine(pen,cx-d,cy+d,cx+d,cy-d);}
+        }
         readonly ListBox apps=new ListBox();
         readonly Label status=new Label();
         readonly string file=Filter.Testing?"mock-presets.xml":"presets.xml";
@@ -129,20 +203,20 @@ partial class Window {
         void Summary(){
             int n;int.TryParse(minutes.Text,out n);
             status.ForeColor=dirty?Peach:muted;
-            status.Text=(dirty?"Не сохранено":"Сайтов "+sites.Lines.Count(x=>x.Trim()!="")+"   ·   EXE "+apps.Items.Count)+(n>0&&n<=10080?"   ·   до "+DateTime.Now.AddMinutes(n).ToString("HH:mm"):"");
+            status.Text=(dirty?"Не сохранено":"Сайтов "+domains.Items.Count+"   ·   EXE "+apps.Items.Count)+(n>0&&n<=10080?"   ·   до "+DateTime.Now.AddMinutes(n).ToString("HH:mm"):"");
         }
         void Read(){
             loading=true;
             previous=list.SelectedIndex;
             var p=list.SelectedItem as Preset;
             name.Text=p==null?"":p.Name;minutes.Text=(p==null?Preferences.Minutes:p.Minutes).ToString();
-            sites.Lines=p==null?new string[0]:p.Sites;apps.Items.Clear();
+            entry.Clear();domains.Items.Clear();if(p!=null)domains.Items.AddRange(p.Sites);tint=p==null?0:p.Tint;symbol=p==null?0:p.Symbol;Colors();apps.Items.Clear();
             if(p!=null)apps.Items.AddRange(p.Apps);
             loading=false;dirty=false;Summary();
         }
         Preset Draft(){
             int n;int.TryParse(minutes.Text,out n);
-            var p=new Preset{Name=name.Text,Minutes=n,Sites=sites.Lines,Apps=apps.Items.Cast<string>().ToArray()};
+            AddSite();var p=new Preset{Name=name.Text,Symbol=symbol,Tint=tint,Minutes=n,Sites=domains.Items.Cast<string>().ToArray(),Apps=apps.Items.Cast<string>().ToArray()};
             p.Validate();return p;
         }
         void Save(bool remove,bool notify=true){
@@ -173,14 +247,14 @@ partial class Window {
                 if(selected)using(var shape=Round(r,Px(10)))using(var b=new SolidBrush(Hex("254042")))e.Graphics.FillPath(b,shape);
                 var flags=TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine;
                 r.Inflate(-Px(8),0);r.Height=Px(30);
-                using(var f=new Font(Face,Px(15),FontStyle.Bold,GraphicsUnit.Pixel))TextRenderer.DrawText(e.Graphics,p.Name,f,r,selected?Mint:ink,flags);
+                using(var f=new Font(Face,Px(15),FontStyle.Bold,GraphicsUnit.Pixel))TextRenderer.DrawText(e.Graphics,symbols[p.Symbol]+"  "+p.Name,f,r,accent[p.Tint],flags);
                 r.Y+=Px(24);
                 using(var f=new Font(Face,Px(12),FontStyle.Regular,GraphicsUnit.Pixel))TextRenderer.DrawText(e.Graphics,p.Minutes+" мин   ·   Сайты "+p.Sites.Length+"   ·   EXE "+p.Apps.Length,f,r,muted,flags);
             };
             Text="FocusGuard   /   Мои пресеты";BackColor=bg;ForeColor=ink;ClientSize=new Size(880,522);
             StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
             Controls.Add(new Label{Text="Мои пресеты",Bounds=new Rectangle(20,14,230,35),Font=new Font(Face,23,FontStyle.Bold,GraphicsUnit.Pixel)});
-            Label("Название",276,21,330);Label("Минуты",738,21,117);
+            Label("Название",276,21,222);Label("Значок и цвет",548,21,178);Label("Минуты",738,21,117);
             foreach(var l in new[]{list,apps}){l.BorderStyle=BorderStyle.None;l.IntegralHeight=false;}
             apps.DrawMode=DrawMode.OwnerDrawFixed;apps.ItemHeight=50;
             apps.DrawItem+=(s,e)=>{
@@ -191,7 +265,7 @@ partial class Window {
                 e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 using(var b=new SolidBrush(panel))e.Graphics.FillRectangle(b,e.Bounds);
                 if(selected)using(var shape=Round(r,Px(8)))using(var b=new SolidBrush(Hex("254042")))e.Graphics.FillPath(b,shape);
-                r.Inflate(-Px(5),0);r.Height=Px(24);
+                Row(e.Graphics,r,path,true);r.X+=Px(36);r.Width-=Px(65);r.Height=Px(24);
                 var flags=TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine;
                 TextRenderer.DrawText(e.Graphics,Path.GetFileName(path),apps.Font,r,selected?Mint:ink,flags|TextFormatFlags.EndEllipsis);
                 r.Y+=Px(20);
@@ -204,31 +278,54 @@ partial class Window {
                 Read();
             };
             name.MaxLength=32;minutes.MaxLength=5;
-            Place(name,278,54,444,40);Place(minutes,740,54,116,40);
+            Place(name,278,54,258,40);
+            badge=ButtonFor("",new Rectangle(548,54,48,40),Mint);
+            palette=ButtonFor("",new Rectangle(603,54,120,40),Mint);
+            badge.AccessibleName="Сменить значок";palette.AccessibleName="Сменить цвет";
+            badge.Click+=(s,e)=>{symbol=(symbol+1)%symbols.Length;Colors();Changed();};
+            palette.Click+=(s,e)=>{tint=(tint+1)%3;Colors();apps.Invalidate();Changed();};
+            Controls.AddRange(new Control[]{badge,palette});Place(minutes,740,54,116,40);
             Label("Быстрый выбор",276,119,150);
             int k=0;
-            foreach(int n in new[]{25,45,60,90,120}){
+            foreach(int n in ClockPrefs.Quick){
                 int duration=n;
-                Btn(n+" мин",427+86*k++,107,81,()=>minutes.Text=duration.ToString());
+                Btn(n>=60&&n%60!=0?n+" м":Modes.Duration(n),427+86*k++,107,81,()=>minutes.Text=duration.ToString());
             }
-            Label("Сайты",276,165,200);Label("Приложения",576,165,245);
-            sites.Multiline=true;sites.ScrollBars=ScrollBars.Both;sites.WordWrap=false;
-            Place(sites,278,192,278,176);Place(apps,578,192,278,176);
+            Label("Сайты   ·   ввод внизу",276,165,271);Label("Приложения",576,165,118);
+            domains.DrawMode=DrawMode.OwnerDrawFixed;domains.ItemHeight=37;domains.IntegralHeight=false;domains.BorderStyle=BorderStyle.None;
+            domains.DrawItem+=(s,e)=>{
+                if(e.Index<0)return;
+                string d=domains.Items[e.Index].ToString();
+                using(var b=new SolidBrush((e.State&DrawItemState.Selected)!=0?Hex("2D3547"):panel))e.Graphics.FillRectangle(b,e.Bounds);
+                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                Row(e.Graphics,e.Bounds,d,false);
+                var area=e.Bounds;area.X+=Px(36);area.Width-=Px(65);
+                TextRenderer.DrawText(e.Graphics,d,Font,area,ink,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
+            };
+            RemoveHandler(domains);RemoveHandler(apps);
+            Place(domains,278,192,278,176);Place(apps,578,192,278,176);
+            Place(entry,278,381,215,40);Btn("+",501,381,56,()=>{AddSite();entry.Focus();});
+            entry.AccessibleName="Адрес сайта";
+            entry.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;try{AddSite();}catch(Exception ex){Notice(this,ex.Message);}}};
+            AllowDrop=true;
+            DragEnter+=(s,e)=>e.Effect=e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;
+            DragDrop+=(s,e)=>{try{AddApps((string[])e.Data.GetData(DataFormats.FileDrop));}catch(Exception ex){Notice(this,ex.Message);}};
+            Disposed+=(s,e)=>{foreach(var icon in icons.Values)if(icon!=null)icon.Dispose();};
             Btn("+ Новый",23,381,107,()=>{if(!Discard())return;loading=true;list.ClearSelected();Read();name.Focus();});
             Btn("Копия",136,381,117,()=>{
                 var p=Draft();loading=true;list.ClearSelected();previous=-1;
                 name.Text=p.Name.Substring(0,Math.Min(24,p.Name.Length))+" (копия)";loading=false;Changed();name.Focus();
             });
-            Label("Один домен в строке",276,391,272);
+            Label("·  перетащи EXE",697,165,164);
             Btn("+ Выбрать EXE",577,381,159,()=>{
                 using(var d=new OpenFileDialog{Filter="Приложения|*.exe",Multiselect=true,RestoreDirectory=true}){
                     if(d.ShowDialog(this)!=DialogResult.OK)return;
-                    foreach(var f in d.FileNames){var path=Blacklist.AppPath(f);if(!apps.Items.Contains(path)){apps.Items.Add(path);Changed();}}
+                    AddApps(d.FileNames);
                 }
             });
-            Btn("Убрать",742,381,115,()=>{if(apps.SelectedIndex>=0){apps.Items.RemoveAt(apps.SelectedIndex);Changed();}});
+            Btn("Поиск",742,381,115,Search);
             status.Bounds=new Rectangle(145,450,263,58);status.UseMnemonic=false;Controls.Add(status);
-            foreach(var box in new[]{name,minutes,sites})box.TextChanged+=(s,e)=>Changed();
+            foreach(var box in new[]{name,minutes,entry})box.TextChanged+=(s,e)=>Changed();
             Btn("Удалить",23,448,110,()=>{
                 if(list.SelectedIndex<0)throw new Exception("Сначала выбери сохранённый пресет.");
                 if(AppForm.Notice(this,"Удалить пресет «"+list.SelectedItem+"» вместе с несохранёнными изменениями?","Удаление пресета",true)==DialogResult.Yes)Save(true);

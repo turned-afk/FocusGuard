@@ -1,4 +1,4 @@
-﻿#define Version "1.4.1"
+﻿#define Version "1.5.0"
 [Setup]
 AppId=FocusGuard.Windows
 AppName=FocusGuard
@@ -37,7 +37,7 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 [Messages]
 ru.WelcomeLabel1=FocusGuard {#Version}
 ru.WelcomeLabel2=Блокировка сайтов и приложений для Windows.%n%nПрограмма установится для твоей учётной записи. Права администратора не нужны.%n%nЕсли ты обновляешь FocusGuard, выбери прежнюю папку. Твои пресеты, записка и статистика сохранятся.
-ru.FinishedLabel=FocusGuard установлен. Начни с «Настройки → Проверить правила». Там можно проверить сайт или приложение без запуска сессии.
+ru.FinishedLabel=FocusGuard установлен. Начни с «Настройки → Блокировки → Проверить правила». Там можно проверить сайт или приложение без запуска сессии.
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; Flags: unchecked

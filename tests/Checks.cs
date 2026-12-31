@@ -36,7 +36,7 @@ class Checks{
                 AppForm.PreviewName="setup";Modes.Setup(owner);AppForm.PreviewName=null;
             }
             using(var m=new TrayMenu()){
-                m.Items.Add("Открыть FocusGuard");
+                m.Items.Add("Открыть FocusGuard");m.Items.Add("Проверить защиту");
                 for(int i=0;i<3;i++){var row=m.Items.Add(Modes.Summary(i));row.Tag=i;row.Enabled=false;}
                 m.Items.Add(new ToolStripSeparator());m.Items.Add("Выйти");
                 m.Size=m.GetPreferredSize(Size.Empty);
@@ -86,10 +86,42 @@ class Checks{
             Modes.Load();
             Assert(Filter.Address()==Filter.WorkUrl&&Focus.Running&&Modes.Active(2),"restore");
             File.WriteAllText("work-test.js",Modes.Script(File.ReadAllText("filter.pac.in")));
+            using(var picker=new Window.Confirmation(1)){
+                var slider=picker.Controls.OfType<Window.FocusSlider>().Single();
+                slider.Set(0);Assert(picker.SelectedMinutes==1,"minimum");
+                slider.Set(1500);Assert(picker.SelectedMinutes==1440,"maximum");
+                foreach(int n in new[]{1,25,30,45,60,90,120,360,1440}){
+                    slider.Pick(slider.Position(n));Assert(slider.Value==n,"slider mapping");
+                }
+                Assert(slider.Font.Name=="Manrope","slider font");
+                slider.Set(95);Assert(picker.SelectedMinutes==95&&Modes.FocusMinutes==720,"focus draft");
+                Snapshot(picker,"focus-slider");
+                picker.Controls.OfType<Button>().Single(c=>c.Text=="45 мин").PerformClick();
+                Assert(picker.SelectedMinutes==45,"shortcut");
+                picker.Controls.OfType<Button>().Single(c=>c.Text=="+").PerformClick();
+                Assert(picker.SelectedMinutes==46,"minute step");
+            }
+            Modes.FocusMinutes=95;
             Modes.Start(0,24);Modes.Start(1);
+            var expectedFocus=Modes.End[1];
+            Filter.ClearRoute();
+            Assert(Filter.Diagnose()[0].StartsWith("Ошибка"),"diagnose missing Windows PAC");
+            Filter.RefreshRoute();
+            Focus.Error="Служба наблюдения остановлена";
+            Assert(Filter.Diagnose()[3].StartsWith("Ошибка"),"diagnose stopped watcher");
+            Focus.Error="";
+            long hits=Stats.Read().Values.Sum(x=>x[4]);
+            Assert(!Filter.Diagnose().Any(x=>x.StartsWith("Ошибка"))&&Stats.Read().Values.Sum(x=>x[4])==hits,"local checks");
+            using(var resetPicker=new Window.Confirmation(2)){
+                resetPicker.Controls.OfType<Window.FocusSlider>().Single().Set(71);
+                Assert(resetPicker.SelectedMinutes==71,"reset slider");Snapshot(resetPicker,"reset-slider");
+            }
+            Assert((expectedFocus-DateTime.UtcNow).TotalMinutes>94.9&&(expectedFocus-DateTime.UtcNow).TotalMinutes<=95,"selected duration");
+            Modes.FocusMinutes=720;Modes.Load();
+            Assert(Modes.FocusMinutes==95&&Modes.End[1]==expectedFocus&&Focus.End()==expectedFocus,"restore duration");
             BlockPage.Goals[2]="Подготовка к экзамену";
             using(var m=new TrayMenu()){
-                m.Items.Add("Открыть FocusGuard");
+                m.Items.Add("Открыть FocusGuard");m.Items.Add("Проверить защиту");
                 for(int i=0;i<3;i++){var row=m.Items.Add(Modes.Summary(i));row.Tag=i;row.Enabled=false;}
                 m.Items.Add(new ToolStripSeparator());m.Items.Add("Выйти").Enabled=false;
                 m.Size=m.GetPreferredSize(Size.Empty);
@@ -114,6 +146,7 @@ class Checks{
                 form.Show();Application.DoEvents();
                 using(var bitmap=new Bitmap(form.Width,form.Height)){
                     form.FinishPage();form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("timers.png");
+                    AppForm.PreviewName="protection";try{form.CheckHealth(true);}finally{AppForm.PreviewName=null;}
                     form.VerifyMotion();form.SelectPage(true);form.FinishPage();form.DrawToBitmap(bitmap,form.ClientRectangle);bitmap.Save("stats.png");
                     form.Navigate(2);form.FinishPage();
                     var toggle=form.Controls.OfType<Button>().First(c=>c.Visible&&c.Text=="Вкл");
@@ -162,8 +195,8 @@ class Checks{
                 }else{Modes.End[0]=DateTime.UtcNow.AddSeconds(-1);Modes.Expire();}
                 Assert(!Modes.Any&&!Filter.Active&&Modes.Delay==0&&!File.Exists(Filter.State),"delayed finish");
             }
-            var custom=new Preset{Name="Учёба",Minutes=45,Sites=new[]{"example.org","video.example.com"},Apps=new[]{Focus.TestPath}};
-            File.WriteAllText("mock-presets.xml",Preset.Encode(new[]{new Preset{Name="Учёба",Minutes=45,Sites=new[]{"youtube.com","twitch.tv"},Apps=new[]{@"C:\Games\Launcher.exe"}}}));
+            var custom=new Preset{Name="Учёба",Tint=1,Symbol=2,Minutes=45,Sites=new[]{"example.org","video.example.com"},Apps=new[]{Focus.TestPath}};
+            File.WriteAllText("mock-presets.xml",Preset.Encode(new[]{new Preset{Name="Учёба",Tint=1,Symbol=2,Minutes=45,Sites=new[]{"youtube.com","twitch.tv"},Apps=new[]{@"C:\Games\Launcher.exe"}}}));
             using(var form=new Window.Library()){Snapshot(form,"library");form.VerifyDraft();}
             AppForm.PreviewName="toast";
             using(var notification=new Popup("Мои пресеты","Изменения сохранены"))notification.ShowDialog();
@@ -181,6 +214,7 @@ class Checks{
                 }
             }
             var sample=Preset.Decode(File.ReadAllText("mock-presets.xml"))[0];
+            Assert(sample.Symbol==2&&sample.Tint==1,"preset appearance");
             Assert(Window.Preview.WouldBlock(0,sample,"sub."+sample.Sites[0],false),"custom preview");
             Assert(!Window.Preview.WouldBlock(0,sample,sample.Sites[0]+".invalid",false),"suffix boundary");
             Assert(Window.Preview.WouldBlock(0,sample,sample.Apps[0],true),"custom application");
@@ -195,6 +229,11 @@ class Checks{
                 f.StartPosition=FormStartPosition.Manual;f.Location=new Point(-3000,-3000);f.ShowInTaskbar=false;f.Show();
                 f.ClientSize=new Size(916,512);Application.DoEvents();
                 using(var b=new Bitmap(916,512)){f.DrawToBitmap(b,f.ClientRectangle);b.Save("compact.png");}
+                f.ClientSize=new Size(655,635);Application.DoEvents();
+                using(var b=new Bitmap(655,635)){f.DrawToBitmap(b,f.ClientRectangle);b.Save("stacked.png");}
+                f.Navigate(1);f.FinishPage();f.Controls.OfType<Button>().First(c=>c.Text=="За неделю").PerformClick();
+                f.ClientSize=new Size(904,493);
+                using(var b=new Bitmap(904,493)){f.DrawToBitmap(b,f.ClientRectangle);b.Save("week.png");}
                 f.Navigate(2);f.FinishPage();f.ClientSize=new Size(1290,750);Application.DoEvents();
                 Assert(f.Controls.Cast<Control>().Where(c=>c.Visible).All(c=>f.ClientRectangle.Contains(c.Bounds)),"resize");
             }

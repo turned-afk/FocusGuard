@@ -21,6 +21,11 @@ static class Modes {
         End[0]=end;
     }
     public static int Minutes=60;
+    public static int FocusMinutes=720;
+    public static string Duration(int n){
+        if(n<60)return n+" мин";
+        return n/60+" ч"+(n%60==0?"":" "+n%60+" мин");
+    }
     const string defaults="docs.google.com\naccounts.google.com\ndrive.google.com\ngstatic.com\ngoogleapis.com\ngoogleusercontent.com\noffice.com\nmicrosoftonline.com\nmicrosoft365.com\nlive.com\ngithub.com\ngithubassets.com\ngithubusercontent.com\nwikipedia.org\nwikimedia.org";
     static string[] allowed={};
     public static bool Active(int i){return End[i]!=DateTime.MinValue;}
@@ -79,6 +84,10 @@ static class Modes {
                     }
                 }
                 if(end<=DateTime.UtcNow){if(i==0)Delay=0;File.Delete(f);Stats.Event(2,end);Stats.Update(true);continue;}
+                if(i==1){
+                    int length;
+                    FocusMinutes=a.Length>1&&int.TryParse(a[1],out length)&&length>=1&&length<=1440?length:720;
+                }
                 if(i==2){Minutes=int.Parse(a[1]);allowed=Domains(a.Skip(2).ToArray());if(allowed.Length==0||Minutes<1||Minutes>1440)throw new InvalidDataException();}
                 End[i]=end;
             }catch(Exception){
@@ -92,8 +101,9 @@ static class Modes {
         if(i==0?!Valid(delay):delay!=0)throw new ArgumentException("Недопустимая задержка");
         if(Active(i))return;
         Stats.Update();
-        var end=delay!=0?DateTime.MaxValue:DateTime.UtcNow.AddMinutes(i==1?720:Minutes);
-        Save(files[i],end.Ticks.ToString()+(delay!=0?"\n"+delay:i==2?"\n"+Minutes+"\n"+string.Join("\n",allowed):""));
+        if(i==1&&(FocusMinutes<1||FocusMinutes>1440))throw new ArgumentOutOfRangeException("FocusMinutes");
+        var end=delay!=0?DateTime.MaxValue:DateTime.UtcNow.AddMinutes(i==1?FocusMinutes:Minutes);
+        Save(files[i],end.Ticks.ToString()+(delay!=0?"\n"+delay:i==1?"\n"+FocusMinutes:i==2?"\n"+Minutes+"\n"+string.Join("\n",allowed):""));
         End[i]=end;
         if(i==0)Delay=delay;
         try{Apply();}
@@ -132,24 +142,7 @@ static class Modes {
             ClientSize=new Size(520,476),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
             MaximizeBox=false,MinimizeBox=false,Font=new Font(AppForm.Face,14,FontStyle.Regular,GraphicsUnit.Pixel)}){
             var tint=AppForm.Peach;
-            var duration=new NumericUpDown{BackColor=Color.FromArgb(29,39,55),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle,Minimum=1,Maximum=1440,Value=Minutes,Bounds=new Rectangle(25,24,90,32)};
-            foreach(Control part in duration.Controls){
-                if(part is TextBoxBase)continue;
-                part.Paint+=(sender,args)=>{
-                    int w=part.Width,h=part.Height/2;
-                    args.Graphics.Clear(Color.FromArgb(43,56,75));
-                    using(var pen=new Pen(tint,1.5f)){
-                        for(int k=0;k<2;k++){
-                            int y=h*k+h/2,d=k==0?2:-2;
-                            args.Graphics.DrawLines(pen,new[]{new Point(w/2-3,y+d),new Point(w/2,y-d),new Point(w/2+3,y+d)});
-                        }
-                    }
-                };
-            }
-            var finish=new Label{Bounds=new Rectangle(128,26,380,32),ForeColor=tint};
-            Action update=()=>finish.Text="минут   ·   до "+DateTime.Now.AddMinutes((int)duration.Value).ToString("dd.MM.yyyy HH:mm");
-            duration.ValueChanged+=(s,e)=>update();update();
-            var info=new Label{Bounds=new Rectangle(22,72,475,93),Text="Какие сайты оставить доступными? Введи по одному домену в строке. Поддомены откроются автоматически. Если для входа нужен другой сайт, добавь и его."};
+            var info=new Label{Bounds=new Rectangle(22,68,475,93),Text="Какие сайты оставить доступными? Введи по одному домену в строке. Поддомены откроются автоматически. Если для входа нужен другой сайт, добавь и его."};
             var box=new TextBox{BorderStyle=BorderStyle.FixedSingle,Multiline=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.FromArgb(29,39,55),ForeColor=Color.White,
                 Bounds=new Rectangle(25,166,470,218),Lines=File.Exists("work.txt")?File.ReadAllLines("work.txt"):defaults.Split('\n')};
             var ok=AppForm.ButtonFor("Далее",new Rectangle(25,405,470,44),tint);
@@ -157,10 +150,10 @@ static class Modes {
                 try{
                     var a=Domains(box.Lines);
                     if(a.Length==0)throw new Exception("Добавь хотя бы один рабочий сайт.");
-                    Save("work.txt",string.Join("\n",a));allowed=a;Minutes=(int)duration.Value;f.DialogResult=DialogResult.OK;
+                    Save("work.txt",string.Join("\n",a));allowed=a;f.DialogResult=DialogResult.OK;
                 }catch(Exception ex){AppForm.Notice(f,ex.Message);}
             };
-            f.FieldBox(duration,new Rectangle(25,18,94,40));f.FieldBox(box,new Rectangle(25,166,470,218));f.Controls.AddRange(new Control[]{finish,info,ok});
+            f.Controls.Add(new Label{Text="Разрешённые сайты",Bounds=new Rectangle(22,17,472,42),Font=new Font(AppForm.Face,22,FontStyle.Bold,GraphicsUnit.Pixel)});f.FieldBox(box,new Rectangle(25,166,470,218));f.Controls.AddRange(new Control[]{info,ok});
             return f.ShowDialog(owner)==DialogResult.OK;
         }
     }

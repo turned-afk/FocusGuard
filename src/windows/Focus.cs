@@ -62,7 +62,7 @@ static class Focus {
         }catch(ArgumentException){}catch(InvalidOperationException){}
         catch(System.ComponentModel.Win32Exception){ }
     }
-    public static DateTime End(){return new DateTime(long.Parse(File.ReadAllText(State)),DateTimeKind.Utc);}
+    public static DateTime End(){return new DateTime(long.Parse(File.ReadAllLines(State)[0]),DateTimeKind.Utc);}
     public static void Extend(DateTime end){Interlocked.Exchange(ref until,end.Ticks);Scan();}
     static void Scan(){
 #if !TEST
@@ -73,7 +73,7 @@ static class Focus {
     }
     public static void Start(DateTime? managed=null){
         bool fresh=!managed.HasValue&&!File.Exists(State);
-        var end=managed??(fresh?DateTime.UtcNow.AddHours(12):End());
+        var end=managed??(fresh?DateTime.UtcNow.AddMinutes(Modes.FocusMinutes):End());
         if(end<=DateTime.UtcNow){Stop();return;}
         var w=new ManagementEventWatcher("SELECT * FROM Win32_ProcessStartTrace WHERE SessionID="+session);
         w.EventArrived+=(sender,e)=>Check(Convert.ToInt32(e.NewEvent["ProcessID"]));

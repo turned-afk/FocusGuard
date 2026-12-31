@@ -99,10 +99,14 @@ partial class Window {
     SortedDictionary<DateTime,long[]> rows;
     string[] titles={"Время в фокусе","Дни с фильтром 18+","Завершённые сессии","Заблокировано запусков","Заблокировано запросов","Лучшая серия в фокусе"};
     string[] tips={"Время работы фокуса и «Перезагрузки» без пересечений.","Календарные дни с фильтром 18+ или «Перезагрузкой».","Каждый закончившийся таймер считается один раз.","Число завершённых процессов, включая открытые до запуска режима.","Одна страница может вызвать несколько заблокированных запросов.","Дни подряд, когда работал фокус или «Перезагрузка»."};
+    ActionButton week;
+    bool weekly;
     void SetupTabs(){
+        week=ButtonFor("За неделю",new Rectangle(697,258,180,39),Mint,true);week.Tag="week";week.Visible=false;
+        week.Click+=(s,e)=>{weekly=!weekly;week.Text=weekly?"За год":"За неделю";SetTip("");Invalidate();};Controls.Add(week);
         for(int i=0;i<3;i++){
             int id=i;
-            var tab=new Button{Bounds=new Rectangle(263+i*137,24,133,40),Text=i==0?"Пресеты":i==1?"Статистика":"Настройки",
+            var tab=new Button{Bounds=new Rectangle(471+i*137,24,133,40),Text=i==0?"Режимы":i==1?"Статистика":"Настройки",
                 Font=new Font(AppForm.Face,14,FontStyle.Bold,GraphicsUnit.Pixel),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};
             tab.FlatAppearance.BorderSize=0;tab.FlatAppearance.MouseOverBackColor=bg;tab.FlatAppearance.MouseDownBackColor=bg;
             tab.Click+=(s,e)=>Navigate(id);Controls.Add(tab);tabs[i]=tab;
@@ -125,7 +129,7 @@ partial class Window {
             tabs[i].BackColor=bg;
         }
         SetTip("");
-        if(old!=id&&Visible)EnterPage(old);else FinishPage();
+        if(narrow||ClientSize.Width<ClientSize.Height*1.39){Arrange();FinishPage();}else if(old!=id&&Visible)EnterPage(old);else FinishPage();
         Invalidate();
     }
     string tip="";
@@ -139,6 +143,7 @@ partial class Window {
     void InspectDay(Point pt){
         if(!statsPage||rows==null||transition!=0)return;
         for(int i=0;i<6;i++)if(Tile(i).Contains(pt)){SetTip(tips[i]);return;}
+        if(weekly){SetTip("");return;}
         int x=pt.X-75,y=pt.Y-326;
         if(x<0||y<0||x>=53*15||y>=105){SetTip("");return;}
         DateTime day=firstDay.AddDays(x/15*7+y/15);
@@ -149,6 +154,30 @@ partial class Window {
             "\nСессии   "+r[2]+"\nЗапуски   "+r[3]+"\nЗапросы   "+r[4]);
     }
     static Rectangle Tile(int i){return new Rectangle(22+i%3*290,83+i/3*89,278,79);}
+    void PaintWeek(Graphics g){
+        DateTime day=DateTime.Today;
+        long[] times=new long[14];
+        for(int i=0;i<14;i++){
+            long[] row;
+            if(rows.TryGetValue(day.AddDays(i-13),out row))times[i]=row[0];
+        }
+        long current=times.Skip(7).Sum(),before=times.Take(7).Sum();
+        LabelAt(g,"Фокус за 7 дней",23,265,18,ink,true);
+        LabelAt(g,Duration(current)+"   ·   предыдущие 7 дней   "+Duration(before),213,267,15,muted);
+        double max=Math.Max(TimeSpan.TicksPerMinute,times.Skip(7).Max());
+        for(int i=0;i<7;i++){
+            int x=29+i*83,h=(int)(times[i+7]*90.0/max);
+            LabelAt(g,Duration(times[i+7]),x,391-h,12,ink);
+            using(var bar=Round(new Rectangle(x+3,415-h,52,Math.Max(5,h+5)),3))
+            using(var b=new SolidBrush(i==6?Mint:Violet))g.FillPath(b,bar);
+            LabelAt(g,day.AddDays(i-6).ToString("dd.MM"),x+8,430,13,muted);
+        }
+        int percent=(int)(times[13]*100.0/TimeSpan.TicksPerMinute/ClockPrefs.Goal);
+        LabelAt(g,"Цель на сегодня",639,321,17,ink,true);
+        LabelAt(g,percent+" %",636,349,28,Mint,true);
+        LabelAt(g,Duration(times[13])+" из "+Modes.Duration(ClockPrefs.Goal),639,397,15,muted);
+        LabelAt(g,"Настройки → Основные",639,434,13,muted);
+    }
     void PaintStats(Graphics g){
         rows=Stats.Read();
         var values=new[]{Duration(rows.Values.Sum(a=>a[0])),Count(rows.Values.Count(a=>a[1]>0)),
@@ -161,8 +190,9 @@ partial class Window {
             LabelAt(g,titles[i],rect.X+15,rect.Y+9,14,muted);
             LabelAt(g,values[i],rect.X+14,rect.Y+31,24,accent[i%3],true);
         }
+        if(weekly){PaintWeek(g);return;}
         LabelAt(g,"Активность за год",23,265,18,ink,true);
-        LabelAt(g,"Наведи курсор на день для подробностей",554,269,14,muted);
+        LabelAt(g,"Наведи курсор на день для подробностей",337,269,14,muted);
         DateTime today=DateTime.Today;
         firstDay=today.AddDays(-364-((int)today.DayOfWeek+6)%7);
         var colors=new[]{"292D40","224D49","287568","46AC90","7BE7D3"}.Select(Hex).ToArray();

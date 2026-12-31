@@ -34,6 +34,28 @@ static class Filter {
         if(old!=""&&!Own(old))throw new Exception("В Windows уже задан другой сценарий прокси.");
         if(old!=CurrentUrl || !PacEnabled())SetAddress(true);
     }
+    internal static string[] Diagnose(){
+        bool web=Modes.StandardWeb||Preset.Web,apps=Modes.StandardGames||Preset.Games;
+        var result=new[]{"Не требуется","Не требуется","Не требуется","Не требуется"};
+        if(apps)result[3]=Focus.Running&&Focus.Error==""?"Работает":"Ошибка · наблюдение остановлено";
+        if(!web)return result;
+        result[0]="Ошибка · настройки Windows";
+        result[1]="Ошибка · нет ответа PAC";
+        result[2]="Ошибка · запрос не отклонён";
+        try{
+            var expected=CurrentUrl;
+            if(Address()==expected&&PacEnabled())result[0]="Настроено";
+            if(Active){
+                string script=Program.Request(PacPort,"GET "+new Uri(expected).PathAndQuery);
+                if(script.StartsWith("HTTP/1.1 200")&&script.Contains("FindProxyForURL")&&script.Contains("127.0.0.1:39174"))result[1]="Получены правила";
+            }
+        }catch(Exception){}
+        try{
+            var host=Modes.StandardWeb?"probe.focusguard.invalid":Preset.Current.Sites[0];
+            if(Blocked(host)&&Program.Request(GuardPort,"CONNECT "+host+":443",true).StartsWith("HTTP/1.1 403"))result[2]="Заблокирован · 403";
+        }catch(Exception){}
+        return result;
+    }
     static bool PacEnabled(){
         if(Testing)return true;
         using(var k=Registry.CurrentUser.OpenSubKey(NetKey+@"\Connections")){
@@ -162,14 +184,14 @@ static class Filter {
             if(!Uri.TryCreate(tunnel?"https://"+first[1]:first[1],UriKind.Absolute,out url)||url.UserInfo.Length!=0)return;
             string host=url.IdnHost.ToLowerInvariant();
             if(Modes.Active(2)||Blocked(host)){
-                Stats.Event(4,DateTime.UtcNow);
+                if(!header.Contains("\r\nX-FocusGuard-Check: 1\r\n"))Stats.Event(4,DateTime.UtcNow);
                 if(tunnel)await Reply(io,"403 Forbidden","text/plain",Encoding.ASCII.GetBytes("FocusGuard"));
                 else await Reply(io,"403 Forbidden","text/html; charset=utf-8",BlockPage.Html(host));
                 return;
             }
             // Only confirmed false positives may be relayed via the local Happ HTTP proxy.
             if(Route()=="DIRECT"||!tunnel||url.Port!=443||first[1]!=host+":443"||Uri.CheckHostName(host)!=UriHostNameType.Dns){
-                Stats.Event(4,DateTime.UtcNow);
+                if(!header.Contains("\r\nX-FocusGuard-Check: 1\r\n"))Stats.Event(4,DateTime.UtcNow);
                 await Reply(io,"403 Forbidden","text/plain",Encoding.ASCII.GetBytes("FocusGuard: check domain"));
                 return;
             }

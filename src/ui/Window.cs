@@ -10,6 +10,9 @@ using System.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.5.0")]
+
 partial class Window:AppForm{
     static Color Hex(string code){return ColorTranslator.FromHtml("#"+code);}
     static readonly Color bg=Hex("101119"),ink=Hex("F5F5FC"),muted=Hex("B6B8CD");
@@ -36,9 +39,9 @@ partial class Window:AppForm{
     Bitmap presetsFrame,statsFrame;
     const int contentTop=76;
     void ShowActions(bool visible){
-        foreach(var option in preferences)option.Visible=transition==0&&page==2;
+        foreach(var option in preferences)option.Visible=transition==0&&page==2&&InGroup(option);
         visible=visible&&page==0;
-        library.Visible=visible;
+        health.Visible=visible;week.Visible=transition==0&&page==1;
         foreach(var b in actions)b.Visible=visible;
     }
     void ReleaseFrames(){
@@ -52,9 +55,9 @@ partial class Window:AppForm{
             g.Clear(bg);g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             Transform(g);if(target==2)PaintOptions(g);else PaintContent(g,new Rectangle(0,0,904,493),target==1);g.ResetTransform();
-            if(target!=1)foreach(Control c in Controls){
+            foreach(Control c in Controls){
                 var button=c as ActionButton;
-                if(button==null||button.Top<Y(contentTop)||preferences.Contains(button)!=(target==2))continue;
+                if(button==null||button.Top<Y(contentTop)||(button==week)!=(target==1)||preferences.Contains(button)!=(target==2)||target==2&&!InGroup(button))continue;
                 var state=g.Save();
                 g.TranslateTransform(button.Left,button.Top);
                 g.SetClip(button.ClientRectangle);
@@ -203,8 +206,10 @@ partial class Window:AppForm{
                 if(!localPending){localLast=Stopwatch.GetTimestamp();LocalFrame();}
             }
         }
+        internal bool Switch;float travel;
         public bool Step(float step){
             bool changed=Ease(ref light,Enabled&&(hover||Focused&&ShowFocusCues)?1:0,step);
+            if(Switch)changed|=Ease(ref travel,Header?0:1,step);
             changed|=Ease(ref depth,pressed?1:0,Math.Min(1,step*2));
             if(changed)Invalidate();return changed;
         }
@@ -213,7 +218,17 @@ partial class Window:AppForm{
         }
         internal void PaintFace(Graphics g){
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            using(var back=new SolidBrush(Parent is Window&&(!Header||object.Equals(Tag,"option"))?Hex("191B26"):Parent==null?bg:Parent.BackColor))g.FillRectangle(back,ClientRectangle);
+            using(var back=new SolidBrush(object.Equals(Tag,"stepper")?Mix(bg,Tint,22f/255):Parent is Window&&(!Header&&!object.Equals(Tag,"category")||object.Equals(Tag,"option"))?Hex("191B26"):Parent==null?bg:Parent.BackColor))g.FillRectangle(back,ClientRectangle);
+            if(Switch){
+                int h=Height*2/3,w=h*2,x=(Width-w)/2,y=(Height-h)/2;
+                using(var path=Round(new Rectangle(x,y,w,h),h/2))
+                using(var trackBrush=new SolidBrush(Mix(Hex("474C62"),Mint,travel))){
+                    g.FillPath(trackBrush,path);
+                    if(Focused&&ShowFocusCues)g.DrawPath(Pens.White,path);
+                }
+                using(var knob=new SolidBrush(Mix(ink,bg,travel)))g.FillEllipse(knob,x+3+(int)(h*travel),y+3,h-6,h-6);
+                return;
+            }
             int inset=(int)Math.Round(depth*Px(2));
             var rect=new Rectangle(1+inset,1+inset,Width-3-inset*2,Height-3-inset*2);
             Color fill=Header?Mix(Hex("1E2030"),Hex("30364A"),light):Locked?Hex("282C3E"):Mix(Tint,Color.White,.14f*light);
@@ -235,7 +250,7 @@ partial class Window:AppForm{
                 }
             }
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-            TextRenderer.DrawText(g,Text,Font,bounds,!Enabled&&Header?muted:Header?Mix(ink,Tint,light):Locked?Tint:bg,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.PreserveGraphicsClipping);
+            TextRenderer.DrawText(g,Text,Font,bounds,!Enabled&&Header?muted:object.Equals(Tag,"status")?Tint:Header?Mix(ink,Tint,light):Locked?Tint:bg,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.PreserveGraphicsClipping);
             if(Focused&&ShowFocusCues)using(var ring=Round(new Rectangle(4,4,Width-9,Height-9),10))
                 using(var edge=new Pen(Header?Tint:bg))g.DrawPath(edge,ring);
         }
@@ -256,30 +271,29 @@ partial class Window:AppForm{
         MouseMove+=(s,e)=>Track();MouseLeave+=(s,e)=>Track();
         VisibleChanged+=(s,e)=>{if(!Visible){CancelMotion();}else{Track();Animate();}};
         Disposed+=(s,e)=>CancelMotion();
-        var edit=new ActionButton{Header=true,Tint=accent[0],Text="Чёрный список",Bounds=new Rectangle(691,21,191,46),Font=new Font(AppForm.Face,15,FontStyle.Bold,GraphicsUnit.Pixel),Cursor=Cursors.Hand};
-        library=new ActionButton{Header=true,Tag="library",Tint=accent[0],Text="+  Мои пресеты",Bounds=new Rectangle(22,440,169,42),Cursor=Cursors.Hand,Font=new Font(AppForm.Face,14,FontStyle.Bold,GraphicsUnit.Pixel)};
+        library=new ActionButton{Header=true,Tag="library",Tint=accent[0],Text="Мои пресеты",Bounds=new Rectangle(266,23,180,42),Cursor=Cursors.Hand,Font=new Font(AppForm.Face,14,FontStyle.Bold,GraphicsUnit.Pixel)};
         library.Click+=(s,e)=>{
             try{using(var f=new Library{Icon=Icon})f.ShowDialog(this);}
             catch(Exception err){AppForm.Notice(this,err.Message,"FocusGuard");}
             RefreshState();
         };
         Controls.Add(library);
-        edit.Click+=(s,e)=>Blacklist.Edit(this);Controls.Add(edit);SetupOptions();SetupTabs();SetupLayout();
+        SetupOptions();SetupTabs();SetupLayout();
         Resize+=(s,e)=>{if(WindowState==FormWindowState.Minimized)BeginInvoke((Action)(()=>{if(!IsDisposed && WindowState==FormWindowState.Minimized)Hide();}));};
-        tick.Interval=1000;tick.Tick+=(s,e)=>{if(page==2)return;if(statsPage)Invalidate(ScreenBox(new Rectangle(22,80,860,405)));else {Invalidate(ScreenBox(new Rectangle(22,245,860,100)));if(Preset.Current!=null)Invalidate(ScreenBox(new Rectangle(208,440,666,42)));}};
+        tick.Interval=1000;tick.Tick+=(s,e)=>{CheckHealth(false);if(page==2)return;if(narrow){Invalidate();return;}if(statsPage)Invalidate(ScreenBox(new Rectangle(22,80,860,405)));else {Invalidate(ScreenBox(new Rectangle(22,245,860,100)));if(Preset.Current!=null)Invalidate(ScreenBox(new Rectangle(326,440,556,42)));}};
         VisibleChanged+=(s,e)=>RefreshState();
         FormClosed+=(s,e)=>{tick.Dispose();if(!Modes.Any)Application.ExitThread();};
         RefreshState();
     }
     ActionButton library;
-    static string[] labels={"Выбрать задержку","Включить на 12 часов","Выбрать время"};
+    static string[] labels={"Выбрать задержку","Выбрать время","Выбрать время"};
     public void RefreshState(){
         for(int i=0;i<3;i++){
             var b=(ActionButton)actions[i];
             b.Locked=Modes.Active(i)&&!(i==0&&Modes.Delay!=0);b.Enabled=!b.Locked;
             b.Text=i==0&&Modes.Delay!=0?(Modes.Pending?"Отменить запрос":"Запросить отключение"):b.Locked?"Включено":labels[i];
         }
-        tick.Enabled=Visible&&Modes.Any;Invalidate();
+        tick.Enabled=Visible&&Modes.Any;CheckHealth(false);Invalidate();
     }
     internal class DurationPicker:AppForm {
         public int Hours;
@@ -319,9 +333,10 @@ partial class Window:AppForm{
         using(var dialog=new Confirmation(i,delay)){
             dialog.Icon=Icon;
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            if(i==1)Modes.FocusMinutes=dialog.SelectedMinutes;else if(i==2)Modes.Minutes=dialog.SelectedMinutes;
             BlockPage.Goals[i]=System.Text.RegularExpressions.Regex.Replace(dialog.Goal.Text.Trim(),@"\p{C}","");
         }
-        try{Modes.Start(i,delay);Program.Wake();Popup.Push(Modes.Names[i],"Режим включён");}catch(Exception ex){BlockPage.Goals[i]="";AppForm.Notice(this,ex.Message,"FocusGuard");}
+        try{Modes.Start(i,delay);Program.Wake();if(i!=0)try{ClockPrefs.Write(ClockPrefs.Quick);}catch(Exception err){AppForm.Notice(this,err.Message);}Popup.Push(Modes.Names[i],"Режим включён");}catch(Exception ex){BlockPage.Goals[i]="";AppForm.Notice(this,ex.Message,"FocusGuard");}
         RefreshState();
     }
     static void LabelAt(Graphics g,string value,int x,int y,int size,Color color,bool bold=false){
@@ -336,7 +351,7 @@ partial class Window:AppForm{
                 var state=g.Save();
                 g.SetClip(path,CombineMode.Intersect);
                 g.SetClip(new Rectangle(x,88,279,80),CombineMode.Intersect);
-                using(var wash=new LinearGradientBrush(new Rectangle(x,86,278,96),Mix(bg,c,on?.38f:.24f),Hex("191B26"),90f))
+                using(var wash=new LinearGradientBrush(new Rectangle(x,86,278,96),Mix(bg,c,on?.58f:.21f),Hex("191B26"),90f))
                     g.FillRectangle(wash,x,88,278,92);
                 for(int n=0;n<21;n++){
                     float d=n%4==0?2:1;
@@ -370,15 +385,16 @@ partial class Window:AppForm{
                 }
                 g.Restore(state);
             }
-            using(var border=new Pen(on?c:Mix(Hex("323649"),c,.53f*hover)))g.DrawPath(border,path);
+            using(var border=new Pen(on?c:Mix(Hex("323649"),c,.53f*hover),on?2:1))g.DrawPath(border,path);
         }
     }
     static string[] line1={"Закрывает сайты для взрослых","Блокирует игры, лаунчеры,","Оставляет рабочие сайты,"};
     static string[] line2={"и адреса из твоего списка.","Discord и выбранные программы.","включает фокус и фильтр 18+."};
-    static string[] idle={"Бессрочно","12 часов","1 мин — 24 часа"};
+    static string[] idle={"Бессрочно","1 мин — 24 часа","1 мин — 24 часа"};
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         Transform(g);
+        if(narrow){PaintNarrow(g);return;}
         var clip=Rectangle.Ceiling(g.ClipBounds);
         if(clip.Left<300&&clip.Top<65){
         Brand.Draw(g,23,23,41);
@@ -386,12 +402,28 @@ partial class Window:AppForm{
         }
         using(var rail=new Pen(accent[0],3)){
             rail.StartCap=rail.EndCap=LineCap.Round;
-            float x=293+137*marker;
+            float x=501+137*marker;
             g.DrawLine(rail,x,65,x+72,65);
         }
         if(clip.Bottom<80)return;
         if(transition!=0&&presetsFrame!=null){g.ResetTransform();PaintMotion(g);return;}
         if(page==2)PaintOptions(g);else PaintContent(g,clip,statsPage);
+    }
+    void PaintNarrow(Graphics g){
+        Brand.Draw(g,21,19,37);LabelAt(g,"FocusGuard",64,22,20,ink,true);
+        using(var rail=new Pen(Mint,3))g.DrawLine(rail,231,61,295,61);
+        for(int i=0;i<3;i++){
+            int y=81+i*144;bool on=Modes.Active(i);var tone=accent[i];
+            using(var path=Round(new Rectangle(20,y,600,130),18))
+            using(var fill=new SolidBrush(Mix(Hex("191B26"),tone,on?.09f:0)))
+            using(var edge=new Pen(on?tone:Hex("323649"))){g.FillPath(fill,path);g.DrawPath(edge,path);}
+            LabelAt(g,Modes.Names[i],40,y+14,21,ink,true);
+            LabelAt(g,line1[i],40,y+53,15,muted);LabelAt(g,line2[i],40,y+75,15,muted);
+            LabelAt(g,on?Modes.Left(i):idle[i],356,y+10,20,tone,true);
+            LabelAt(g,on&&(i!=0||Modes.Pending||Modes.Delay==0)?"До "+Modes.End[i].ToLocalTime().ToString("dd.MM   HH:mm"):on?"Фильтр включён":"",357,y+41,13,muted);
+        }
+        using(var f=new Font(Face,14*scale,FontStyle.Regular,GraphicsUnit.Pixel))
+            TextRenderer.DrawText(g,Preset.Current==null?"":Preset.Summary(),f,ScreenBox(new Rectangle(21,574,598,26)),muted,TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
     }
     void PaintContent(Graphics g,Rectangle clip,bool stats){
         if(stats){PaintStats(g);return;}
@@ -425,17 +457,18 @@ partial class Window:AppForm{
             }else{
             LabelAt(g,line1[i],x+18,200,15,muted);LabelAt(g,line2[i],x+18,221,15,muted);}
             LabelAt(g,on?Modes.Left(i):idle[i],x+17,264,22,c,true);
-            LabelAt(g,i==0&&Modes.Delay!=0&&!Modes.Pending?"Задержка отключения "+Modes.Delay+" ч":on?"До "+Modes.End[i].ToLocalTime().ToString("dd.MM.yyyy  ·  HH:mm:ss"):i==0?"Задержка отключения 24–72 ч":i==2?"Список сайтов перед стартом":"Фиксированная сессия",x+18,298,14,muted);
+            LabelAt(g,i==0&&Modes.Delay!=0&&!Modes.Pending?"Задержка отключения "+Modes.Delay+" ч":on?"До "+Modes.End[i].ToLocalTime().ToString("dd.MM.yyyy  ·  HH:mm:ss"):i==0?"Задержка отключения 24–72 ч":i==2?"Список сайтов перед стартом":"Настрой длительность",x+18,298,14,muted);
             if(on&&(i!=0||Modes.Delay==0||Modes.Pending))using(var p=new Pen(Hex("36435A"),3)){
                 g.DrawLine(p,x+21,328,x+257,328);
-                if(on){p.Color=c;double total=i==0?(Modes.Delay!=0?Modes.Delay*60:20160):i==1?720:Modes.Minutes;
+                if(on){p.Color=c;double total=i==0?(Modes.Delay!=0?Modes.Delay*60:20160):i==1?Modes.FocusMinutes:Modes.Minutes;
                     g.DrawLine(p,x+21,328,x+21+(float)(236*Math.Max(0,Math.Min(1,1-(Modes.End[i]-DateTime.UtcNow).TotalMinutes/total))),328);}
             }
         }
         g.ResetTransform();
         var note=global::Focus.Error!=""?global::Focus.Error:Preset.Current!=null?Preset.Summary():"Пресеты хранятся на этом компьютере";
+        if(string.IsNullOrEmpty(note))note=Modes.Any?"Проверка компонентов выполняется локально":"Включи режим или выбери свой пресет";
         using(var f=new Font(AppForm.Face,14*scale,FontStyle.Regular,GraphicsUnit.Pixel))
-        TextRenderer.DrawText(g,note,f,ScreenBox(new Rectangle(208,440,666,42)),muted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
+        TextRenderer.DrawText(g,note,f,ScreenBox(new Rectangle(326,440,556,42)),muted,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
     }
 }
 
@@ -455,16 +488,14 @@ class Program{
         if(win==null||win.IsDisposed){win=new Window();win.Show();}
         RestoreWindow(win);
     }
-#if TEST
-    internal static string Request(int port,string request){
+    internal static string Request(int port,string request,bool check=false){
         using(var c=new TcpClient("127.0.0.1",port)){
             c.ReceiveTimeout=6000;
-            var io=c.GetStream();var bytes=Encoding.ASCII.GetBytes(request+" HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            var io=c.GetStream();var bytes=Encoding.ASCII.GetBytes(request+" HTTP/1.1\r\n"+(check?"X-FocusGuard-Check: 1\r\n":"")+"Host: localhost\r\n\r\n");
             io.Write(bytes,0,bytes.Length);
             return new StreamReader(io).ReadToEnd();
         }
     }
-#endif
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread] static void Main(string[] args){
         SetProcessDPIAware();
@@ -480,7 +511,7 @@ class Program{
             Application.SetCompatibleTextRenderingDefault(false);
             if(Directory.Exists("data"))Directory.SetCurrentDirectory("data");
             RegisterApplicationRestart("/background",0);
-            try{Preferences.Load();}catch(Exception ex){AppForm.Notice(ex.Message);}
+            try{Preferences.Load();ClockPrefs.Load();}catch(Exception ex){AppForm.Notice(ex.Message);}
             bool bg=args.Length>0&&args[0]=="/background";
             try{Blacklist.Load();}catch(Exception err){AppForm.Notice(err.Message,"Чёрный список");}
             bool retry=false;
@@ -516,6 +547,7 @@ class Program{
                     tray.ContextMenuStrip=menu;
                     tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)Show();};
                     menu.Items.Add("Открыть FocusGuard",null,(s,e)=>Show());
+                    menu.Items.Add("Проверить защиту",null,(s,e)=>{Show();win.CheckHealth(true);});
                     var site=menu.Items.Add("");
                     var game=menu.Items.Add("");
                     var custom=menu.Items.Add("");custom.Enabled=false;
